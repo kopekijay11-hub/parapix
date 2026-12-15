@@ -452,6 +452,22 @@ def _wo015_prereg(metric, aux_seed):
     )
 
 
+WO015_DSR_PATH = ("direct via dsr.py functions, equivalence-tested against "
+                  "evaluate_sharpe (WO-015 amendment 2026-12-15); diagnostic CI "
+                  "not computed in DSR cells")
+
+
+def _wo015_dsr_direct(r):
+    """DSR at N=1 computed exactly as evaluate_sharpe does (WO-015 amendment):
+    sharpe_stats, SR0=0 at N=1, null-theoretical trial_sr_std=sqrt(1/(n-1)),
+    dsr() denominator NaN guard. Equivalence-tested (exact float equality)
+    against evaluate_sharpe(...).dsr in tests/test_selfvalidate.py."""
+    stats = sharpe_stats(r)
+    n_obs = stats["n_obs"]
+    trial_sr_std = math.sqrt(1.0 / (n_obs - 1)) if n_obs > 1 else 0.0
+    return dsr(stats["sr"], n_obs, stats["skew"], stats["kurtosis"], 1, trial_sr_std)
+
+
 def _wo015_run_cell(arm, path, n_series, n_perm=WO015_N_PERM,
                       n_boot=WO015_N_BOOT_DIAGNOSTIC):
     """Run one WO-015 cell; returns the result dict (no checkpoint I/O)."""
@@ -472,12 +488,14 @@ def _wo015_run_cell(arm, path, n_series, n_perm=WO015_N_PERM,
             elif res.corrected_p <= WO015_ALPHA:
                 hits += 1
         elif path == "dsr":
+            # Amendment 2026-12-15: direct dsr.py computation, bit-identical
+            # to evaluate_sharpe at N=1 (equivalence test); the diagnostic
+            # bootstrap CI evaluate_sharpe builds is never tallied here.
             r = _wo015_generator(arm, WO015_N_OBS, data_seed, WO015_SIGMA)
-            res = evaluate_sharpe(r, _wo015_prereg("sharpe", aux_seed),
-                                  trial_sharpes=None, n_boot=n_boot)
-            if res.dsr is None or math.isnan(res.dsr):
+            d = _wo015_dsr_direct(r)
+            if d is None or math.isnan(d):
                 nan_count += 1
-            elif res.dsr > 0.95:
+            elif d > 0.95:
                 hits += 1
         elif path == "sharpe_ci":
             r = _wo015_generator(arm, WO015_N_OBS, data_seed, WO015_SIGMA) + WO015_CI_MU
@@ -510,6 +528,7 @@ def _wo015_run_cell(arm, path, n_series, n_perm=WO015_N_PERM,
         "mc_se_at_measured": math.sqrt(measured * (1.0 - measured) / n_series),
         "arm_settings": _wo015_arm_settings(arm),
         "true_sharpe_ci_arm": (WO015_CI_MU / WO015_SIGMA) if path == "sharpe_ci" else None,
+        "dsr_path": WO015_DSR_PATH if path == "dsr" else None,
     }
 
 
@@ -587,6 +606,7 @@ def run_widening_validation(out_dir=RESULTS_DIR, unbound=False, pilot=False, rep
             "master_seed": WO015_MASTER,
             "ci_mu": WO015_CI_MU,
             "ci_true_sharpe": WO015_CI_MU / WO015_SIGMA,
+            "dsr_path": WO015_DSR_PATH,
         },
         "start_time_utc": start_time.strftime("%Y%m%dT%H%M%SZ"),
         "end_time_utc": end_time.strftime("%Y%m%dT%H%M%SZ"),

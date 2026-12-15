@@ -155,6 +155,28 @@ def test_wo015_run_cell_smoke():
             ["permutation", "dsr", "sharpe_ci"].index(path)) + 100
 
 
+def test_wo015_dsr_direct_matches_evaluate_sharpe_exactly():
+    # WO-015 amendment equivalence test: the DSR-cell direct computation must
+    # equal evaluate_sharpe(...).dsr EXACTLY (float equality), NaN included.
+    import math as _math
+    from parapix.evaluate import evaluate_sharpe
+    from parapix.selfvalidate import _wo015_dsr_direct, _wo015_prereg, _wo015_generator
+    from parapix.sim import iid_noise
+    series = []
+    for seed in (11, 222, 3333):
+        series.append(iid_noise(1000, seed, 0.01))               # Gaussian
+        series.append(_wo015_generator("t4", 1000, seed, 0.01))
+        series.append(_wo015_generator("t5", 1000, seed, 0.01))
+        series.append(_wo015_generator("vol_cluster", 1000, seed, 0.01))
+    for r in series:
+        direct = _wo015_dsr_direct(r)
+        via = evaluate_sharpe(r, _wo015_prereg("sharpe", 7),
+                              trial_sharpes=None, n_boot=9).dsr
+        assert _math.isnan(direct) == _math.isnan(via)
+        if not _math.isnan(direct):
+            assert direct == via  # exact float equality, no tolerance
+
+
 def test_artifact_contains_all_binding_fields():
     # Minimal check: binding_fields() returns all required keys
     fields = binding_fields()
