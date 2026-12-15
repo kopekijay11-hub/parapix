@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Plain-language declaration cap (WO-013)**: `plain.py` caps a STRONG band at PROMISING when `prereg.search_space` is empty or whitespace-only, appending `"search_space not declared — state capped at PROMISING (declared N may understate the real search)"` to the report reasons. PROMISING / NO_EVIDENCE bands and the INSUFFICIENT_DATA override are unaffected; `verdict()`, `Results`, and all hashes are untouched. `PLAIN_VERDICT_VERSION` bumped from `1.0.0` to `1.1.0`.
+
 ## 0.3.0 — 2026-11-28
 
 ### Added

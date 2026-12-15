@@ -18,7 +18,7 @@ from parapix.prereg import PreReg, content_hash
 from parapix.verdict import verdict
 
 
-PLAIN_VERDICT_VERSION = "1.0.0"
+PLAIN_VERDICT_VERSION = "1.1.0"
 
 # Stable prefix of the sample-V small-N warning emitted by evaluate_sharpe.
 # The INSUFFICIENT_DATA override keys off this prefix so a future wording
@@ -114,6 +114,9 @@ def _state_from(prereg: PreReg, results: Results) -> VerdictState:
         # Treat missing/non-finite corrected_p as no evidence.
         return VerdictState.NO_EVIDENCE
     if corrected_p <= STRONG_CORRECTED_P_FACTOR * alpha:
+        search_space = getattr(prereg, "search_space", "")
+        if not (isinstance(search_space, str) and search_space.strip()):
+            return VerdictState.PROMISING
         return VerdictState.STRONG
     if corrected_p <= alpha:
         return VerdictState.PROMISING
@@ -160,6 +163,26 @@ def _build_report(prereg: PreReg, results: Results, prior_results: Optional[Iter
     v = verdict(prereg, results, prior_results=prior_results)
     verdict_str = v.get("verdict")
     reasons = list(v.get("reasons", []))
+    # Cap reason: STRONG band on an undeclared search_space.
+    n_obs = getattr(results, "n_obs", None)
+    warnings = getattr(results, "warnings", ()) or ()
+    insufficient = (
+        n_obs is None
+        or n_obs < INSUFFICIENT_N_OBS_MIN
+        or any(_is_sample_v_warning(w) for w in warnings)
+    )
+    corrected_p = getattr(results, "corrected_p", None)
+    alpha = prereg.alpha
+    would_be_strong = (
+        not insufficient
+        and corrected_p is not None
+        and not (isinstance(corrected_p, float) and math.isnan(corrected_p))
+        and corrected_p <= STRONG_CORRECTED_P_FACTOR * alpha
+    )
+    search_space = getattr(prereg, "search_space", "")
+    declared = isinstance(search_space, str) and bool(search_space.strip())
+    if would_be_strong and not declared:
+        reasons = reasons + ["search_space not declared — state capped at PROMISING (declared N may understate the real search)"]
     prereg_hash = v.get("prereg_hash", results.prereg_hash)
     git_sha = v.get("git_sha", prereg.code_version.get("git_sha"))
     warnings = list(v.get("warnings", []))

@@ -59,7 +59,7 @@ def _serialize(res):
 # ---------- golden / render tests for all four states ----------
 
 def test_render_strong():
-    p = base_prereg()
+    p = base_prereg(search_space="19 null + 1 planted")
     res = make_results(prereg=p, corrected_p=0.005, n_obs=50)
     assert plain_verdict(p, res) == VerdictState.STRONG
     md = render(p, res)
@@ -97,7 +97,7 @@ def test_render_insufficient_data_thin_n():
 # ---------- boundary tests ----------
 
 def test_boundary_n_obs_29_30():
-    p = base_prereg()
+    p = base_prereg(search_space="declared")
     r29 = make_results(prereg=p, n_obs=29, corrected_p=0.005)
     r30 = make_results(prereg=p, n_obs=30, corrected_p=0.005)
     assert plain_verdict(p, r29) == VerdictState.INSUFFICIENT_DATA
@@ -105,7 +105,7 @@ def test_boundary_n_obs_29_30():
 
 
 def test_boundary_corrected_p_strong_band():
-    p = base_prereg()
+    p = base_prereg(search_space="declared")
     alpha = p.alpha
     eps = 1e-12
     factor = THRESHOLDS.STRONG_CORRECTED_P_FACTOR
@@ -172,7 +172,7 @@ def test_render_determinism():
 # ---------- coexistence: both disagreement directions ----------
 
 def test_coexistence_strong_state_verdict_fail():
-    p = base_prereg()
+    p = base_prereg(search_space="declared")
     # STRONG state (corrected_p <= 0.2*alpha) but verdict FAIL (ci_low <= min_effect)
     res = make_results(prereg=p, corrected_p=0.005, ci_low=0.05, n_obs=50)
     assert plain_verdict(p, res) == VerdictState.STRONG
@@ -189,3 +189,41 @@ def test_coexistence_middle_state_verdict_pass():
     from parapix.verdict import verdict
     v = verdict(p, res)
     assert v["verdict"] == "PASS"
+
+# ---------- declaration cap (WO-013) ----------
+
+def test_cap_strong_declared_stays_strong():
+    p = base_prereg(search_space="declared search")
+    res = make_results(prereg=p, corrected_p=0.005, n_obs=50)
+    assert plain_verdict(p, res) == VerdictState.STRONG
+    md = render(p, res)
+    assert "Verdict: STRONG" in md
+
+
+def test_cap_strong_empty_search_space():
+    p = base_prereg(search_space="")
+    res = make_results(prereg=p, corrected_p=0.005, n_obs=50)
+    assert plain_verdict(p, res) == VerdictState.PROMISING
+    md = render(p, res)
+    assert "Verdict: PROMISING" in md
+    assert "search_space not declared — state capped at PROMISING (declared N may understate the real search)" in md
+
+
+def test_cap_strong_whitespace_search_space():
+    p = base_prereg(search_space="   ")
+    res = make_results(prereg=p, corrected_p=0.005, n_obs=50)
+    assert plain_verdict(p, res) == VerdictState.PROMISING
+    md = render(p, res)
+    assert "search_space not declared — state capped at PROMISING (declared N may understate the real search)" in md
+
+
+def test_cap_no_evidence_undeclared_stays_no_evidence():
+    p = base_prereg(search_space="")
+    res = make_results(prereg=p, corrected_p=0.1, n_obs=50)
+    assert plain_verdict(p, res) == VerdictState.NO_EVIDENCE
+
+
+def test_cap_insufficient_data_overrides_undeclared_strong():
+    p = base_prereg(search_space="")
+    res = make_results(prereg=p, corrected_p=0.005, n_obs=20)
+    assert plain_verdict(p, res) == VerdictState.INSUFFICIENT_DATA
