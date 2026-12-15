@@ -11,16 +11,20 @@ def make_prereg():
 
 def test_resolution_refusal():
     p = make_prereg()
+    x = np.random.default_rng(0).normal(loc=0.1, scale=1.0, size=100)
     try:
-        evaluate_mean(np.zeros(100), p, 10, 10)
+        evaluate_mean(x, p, 10, 10)
         raised=False
-    except ValueError:
+        message=""
+    except ValueError as exc:
         raised=True
+        message=str(exc)
     assert raised
+    assert "resolution" in message
 
 def test_end_to_end():
     p = make_prereg()
-    x = np.ones(1000)*0.1
+    x = np.random.default_rng(0).normal(loc=0.1, scale=1.0, size=1000)
     res = evaluate_mean(x, p, 999, 100)
     from parapix.verdict import verdict
     v = verdict(p, res)
@@ -30,7 +34,7 @@ def test_end_to_end():
 def test_results_roundtrip():
     """Results -> serialized/attribute form -> equal Results."""
     p = make_prereg()
-    x = np.ones(1000)*0.1
+    x = np.random.default_rng(0).normal(loc=0.1, scale=1.0, size=1000)
     res = evaluate_mean(x, p, 999, 100)
     
     # Serialize via attribute access (dataclass asdict-like)

@@ -105,8 +105,9 @@ def test_parapix_version_echoed_by_verdict():
 
 def test_evaluate_mean_stamps_fingerprint_and_version():
     p = base_prereg()
-    res = evaluate_mean([0.1]*20, p, n_perm=1000, n_boot=10)
-    assert res.data_fingerprint == data_fingerprint([0.1]*20)
+    series = np.random.default_rng(3).normal(0.1, 0.01, size=20)
+    res = evaluate_mean(series, p, n_perm=1000, n_boot=10)
+    assert res.data_fingerprint == data_fingerprint(series)
     assert res.parapix_version is not None
 
 

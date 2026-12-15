@@ -5,8 +5,8 @@ import pytest
 from scipy.stats import norm
 
 from parapix.dsr import expected_max_sharpe
-from parapix.evaluate import evaluate_sharpe
-from parapix.prereg import PreReg
+from parapix.evaluate import Results, evaluate_sharpe
+from parapix.prereg import PreReg, content_hash
 from parapix.verdict import verdict
 
 
@@ -121,10 +121,23 @@ def test_provenance_fields():
 
 
 def test_nan_dsr_fails_verdict():
-    # All-identical returns → sd=0 → sharpe_stats sr=NaN → dsr=NaN → corrected_p=NaN → verdict FAIL
+    # Contract-valid path to NaN: construct Results directly with
+    # dsr=NaN/corrected_p=NaN (constant returns are now rejected by
+    # evaluate_sharpe's input contract) → verdict must FAIL closed.
     p = _make_prereg(metric="sharpe", n_trials=10)
-    r = np.ones(1000) * 0.01  # zero dispersion
-    res = evaluate_sharpe(r, p)
+    res = Results(
+        estimate=0.1,
+        ci_low=0.1,
+        ci_high=0.2,
+        ci_level=0.95,
+        n_obs=1000,
+        corrected_p=float("nan"),
+        p_method="deflated_sharpe",
+        prereg_hash=content_hash(p),
+        dsr=float("nan"),
+        ci_raw_low=0.1,
+        ci_raw_high=0.2,
+    )
     assert math.isnan(res.corrected_p) or math.isnan(res.dsr)
     v = verdict(p, res)
     assert v["verdict"] == "FAIL"
