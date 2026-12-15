@@ -34,7 +34,7 @@ The power-floor bar itself rests on the WO-003 positive control (evaluate_sharpe
 
 ## Scope
 
-Parapix tests statistical significance, not backtest correctness; it cannot detect lookahead bias, survivorship bias, unrealistic fills, or omitted costs.
+Parapix tests statistical significance, not backtest correctness; it cannot detect lookahead bias, survivorship bias, unrealistic fills, or omitted costs. Returns must be per-period (the Sharpe Parapix computes is per-period, not annualized), and any trial Sharpes supplied must be on the same per-period scale.
 
 ## Known gaps
 

@@ -17,6 +17,74 @@ except Exception:  # pragma: no cover
 
 
 
+# Hard floor on observations: below 10 observations the permutation
+# resolution and block bootstrap cannot support an honest verdict at any
+# alpha the prereg allows. (The plain layer's INSUFFICIENT_DATA threshold
+# at 30 remains the presentation-level guard; this floor is only
+# "cannot compute honestly at all".)
+MIN_N_OBS = 10
+
+# Fraction of exact zeros at/above which a (non-gating) warning is emitted.
+ZERO_FRACTION_WARN = 0.5
+
+
+def _validate_returns(returns):
+    """Convert ``returns`` to a 1-D float64 array, rejecting invalid input.
+
+    Raises ValueError naming the defect (and the count, where countable)
+    for non-numeric / non-1-D input, empty input, any NaN, any infinite
+    value, n_obs below MIN_N_OBS, or a constant series.
+    """
+    import numpy as np
+
+    try:
+        x = np.asarray(returns, dtype=np.float64)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(
+            f"returns must be convertible to a numeric array: {exc}"
+        ) from exc
+    if x.ndim != 1:
+        raise ValueError(
+            f"returns must be 1-D, got {x.ndim}-D array with shape {x.shape}"
+        )
+    if x.shape[0] == 0:
+        raise ValueError("returns must be non-empty, got 0 observations")
+    n_nan = int(np.isnan(x).sum())
+    if n_nan:
+        raise ValueError(f"returns contain {n_nan} NaN value(s)")
+    n_pos_inf = int(np.isposinf(x).sum())
+    n_neg_inf = int(np.isneginf(x).sum())
+    if n_pos_inf or n_neg_inf:
+        raise ValueError(
+            f"returns contain infinite values: {n_pos_inf} +inf and "
+            f"{n_neg_inf} -inf value(s) ({n_pos_inf + n_neg_inf} infinite total)"
+        )
+    if x.shape[0] < MIN_N_OBS:
+        raise ValueError(
+            f"returns have n_obs={x.shape[0]} below minimum MIN_N_OBS={MIN_N_OBS}"
+        )
+    if bool(np.all(x == x[0])):
+        raise ValueError(
+            "returns are constant (all values identical; zero variance "
+            "makes Sharpe undefined and the permutation distribution "
+            "degenerate)"
+        )
+    return x
+
+
+def _zero_fraction_warning(x):
+    """Non-gating warning tuple for mostly-flat series, else ()."""
+    import numpy as np
+
+    f = float(np.mean(x == 0.0)) if x.shape[0] else 0.0
+    if f >= ZERO_FRACTION_WARN:
+        return (
+            f"zero fraction {f:.2f} >= 0.50 — series is mostly flat; "
+            "check for zero-filled data gaps",
+        )
+    return ()
+
+
 def _parapix_version():
     try:
         return importlib.metadata.version("parapix")
@@ -50,15 +118,16 @@ class Results:
 
 
 def evaluate_mean(returns, prereg: PreReg, n_perm, n_boot):
+    x = _validate_returns(returns)
     if n_perm < prereg.n_candidates_tried / prereg.alpha - 1:
         raise ValueError("resolution: n_perm too small for Bonferroni")
     import numpy as np
 
-    estimate = float(np.asarray(returns, dtype=float).mean())
+    estimate = float(x.mean())
     ci_low, ci_high = ci_mean(
-        returns, prereg.bars["ci_level"], prereg.seeds["permutation"], n_boot=n_boot
+        x, prereg.bars["ci_level"], prereg.seeds["permutation"], n_boot=n_boot
     )
-    p_raw = permutation_pvalue(returns, prereg.seeds["permutation"], n_perm=n_perm)
+    p_raw = permutation_pvalue(x, prereg.seeds["permutation"], n_perm=n_perm)
     corrected_p = min(1.0, p_raw * prereg.n_candidates_tried)
     prereg_hash = content_hash(prereg)
     return Results(
@@ -66,12 +135,13 @@ def evaluate_mean(returns, prereg: PreReg, n_perm, n_boot):
         ci_low=ci_low,
         ci_high=ci_high,
         ci_level=prereg.bars["ci_level"],
-        n_obs=len(returns),
+        n_obs=int(x.shape[0]),
         corrected_p=corrected_p,
         p_method="signflip_permutation_bonferroni",
         prereg_hash=prereg_hash,
         p_raw=p_raw,
-        data_fingerprint=data_fingerprint(returns),
+        warnings=_zero_fraction_warning(x),
+        data_fingerprint=data_fingerprint(x),
         parapix_version=_parapix_version(),
     )
 
@@ -108,7 +178,7 @@ def evaluate_sharpe(returns, prereg: PreReg, trial_sharpes=None, n_boot: int = 1
     """
     import numpy as np
 
-    x = np.asarray(returns, dtype=float)
+    x = _validate_returns(returns)
     n_obs = x.shape[0]
     n_trials = prereg.n_trials
     level = prereg.bars["ci_level"]
@@ -148,9 +218,9 @@ def evaluate_sharpe(returns, prereg: PreReg, trial_sharpes=None, n_boot: int = 1
     d = dsr(sr_raw, n_obs, skew, kurt, n_trials, trial_sr_std)
     corrected_p = 1.0 - d if not math.isnan(d) else float("nan")
 
-    warnings = ()
+    warnings = _zero_fraction_warning(x)
     if trial_sr_rule == "sample" and n_trials < 250:
-        warnings = (
+        warnings = warnings + (
             "small-N sample-V: PASS conservative",
             "under sample-V at small N a PASS is conservative and a FAIL is weak evidence",
         )
@@ -175,6 +245,6 @@ def evaluate_sharpe(returns, prereg: PreReg, trial_sharpes=None, n_boot: int = 1
         skew=skew,
         kurtosis=kurt,
         warnings=warnings,
-        data_fingerprint=data_fingerprint(returns),
+        data_fingerprint=data_fingerprint(x),
         parapix_version=_parapix_version(),
     )

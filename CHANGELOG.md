@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- **Input contract (WO-014, BEHAVIOR CHANGE)**: `evaluate_mean` and `evaluate_sharpe` now validate returns up front (`_validate_returns` in `evaluate.py`, with `MIN_N_OBS = 10`). Non-numeric or non-1-D input, empty input, any NaN or infinite value, `n_obs < 10`, and constant series (including all-zeros) now raise `ValueError` naming the defect (and the count, where countable) — inputs that previously produced silent garbage now raise. A series with at least half exact zeros (`ZERO_FRACTION_WARN = 0.5`) is not rejected but carries a non-gating warning in `Results.warnings` ("zero fraction … — series is mostly flat; check for zero-filled data gaps"); warnings never gate, and the sample-V warning behavior is unchanged.
 - **Plain-language declaration cap (WO-013)**: `plain.py` caps a STRONG band at PROMISING when `prereg.search_space` is empty or whitespace-only, appending `"search_space not declared — state capped at PROMISING (declared N may understate the real search)"` to the report reasons. PROMISING / NO_EVIDENCE bands and the INSUFFICIENT_DATA override are unaffected; `verdict()`, `Results`, and all hashes are untouched. `PLAIN_VERDICT_VERSION` bumped from `1.0.0` to `1.1.0`.
 
 ## 0.3.0 — 2026-11-28
