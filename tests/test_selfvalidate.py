@@ -112,6 +112,49 @@ def test_enforce_clean_tree_allows_unbound(monkeypatch):
         sv.git_info = orig_git_info
 
 
+def test_wo015_registered_predictions_cover_all_cells():
+    from parapix.selfvalidate import (
+        WO015_ARMS, WO015_PATHS, WO015_REGISTERED_PREDICTIONS,
+    )
+    assert len(WO015_REGISTERED_PREDICTIONS) == 9
+    cells = {(p["arm"], p["path"]) for p in WO015_REGISTERED_PREDICTIONS}
+    assert cells == {(a, p) for a in WO015_ARMS for p in WO015_PATHS}
+    for pred in WO015_REGISTERED_PREDICTIONS:
+        assert pred["label"] in ("INFORMED", "PARTIALLY INFORMED", "UNINFORMED")
+        assert pred["band_low"] < pred["band_high"]
+        assert 0.0 < pred["band_low"] and pred["band_high"] <= 1.0
+        if pred["point"] is not None:
+            assert pred["band_low"] <= pred["point"] <= pred["band_high"]
+
+
+def test_wo015_counts_and_master():
+    from parapix.selfvalidate import WO015_COUNTS, WO015_MASTER, WO015_PILOT_N
+    assert WO015_COUNTS == {"permutation": 2000, "dsr": 20000, "sharpe_ci": 2000}
+    assert WO015_MASTER == 20261215
+    assert WO015_PILOT_N == 20
+
+
+def test_wo015_generator_dispatch():
+    from parapix.selfvalidate import _wo015_generator
+    for arm in ("t4", "t5", "vol_cluster"):
+        a = _wo015_generator(arm, 100, 42, 0.01)
+        b = _wo015_generator(arm, 100, 42, 0.01)
+        assert a.shape == (100,)
+        assert np.array_equal(a, b)  # deterministic per seed
+
+
+def test_wo015_run_cell_smoke():
+    # Tiny-n smoke over the real evaluate_* paths (reduced inner counts).
+    from parapix.selfvalidate import _wo015_run_cell
+    for path in ("permutation", "dsr", "sharpe_ci"):
+        cell = _wo015_run_cell("t5", path, 3, n_perm=99, n_boot=9)
+        assert cell["n_series"] == 3
+        assert 0.0 <= cell["measured"] <= 1.0
+        assert cell["hits"] + cell["nan_count"] <= 3
+        assert cell["namespace_seed"] == 20261215 + 1000 * (
+            ["permutation", "dsr", "sharpe_ci"].index(path)) + 100
+
+
 def test_artifact_contains_all_binding_fields():
     # Minimal check: binding_fields() returns all required keys
     fields = binding_fields()

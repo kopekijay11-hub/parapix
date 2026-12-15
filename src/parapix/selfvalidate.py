@@ -365,6 +365,243 @@ def run_validation(out_dir=RESULTS_DIR, unbound=False, n_strategies=2000,
     return final, path
 
 
+# ---------------------------------------------------------------------------
+# WO-015 validation widening (Phase A grade PASS, predictions registered)
+# Additive only: run_validation above is untouched. Arms are existing
+# generators at shipped settings; sigma is the marginal sd for every arm
+# (see sim.py docstrings), so a shift mu has true Sharpe mu/sigma.
+# ---------------------------------------------------------------------------
+
+WO015_MASTER = 20261215
+WO015_N_OBS = 1000
+WO015_SIGMA = 0.01
+WO015_ALPHA = 0.05
+WO015_ARMS = ("t4", "t5", "vol_cluster")
+WO015_PATHS = ("permutation", "dsr", "sharpe_ci")
+WO015_COUNTS = {"permutation": 2000, "dsr": 20000, "sharpe_ci": 2000}
+WO015_PILOT_N = 20
+WO015_N_PERM = 999
+WO015_N_BOOT_DIAGNOSTIC = 99   # perm/DSR arms: CI not under test there
+WO015_N_BOOT_CI = 999          # Sharpe CI arm: the point under test
+WO015_CI_MU = 0.002            # true Sharpe CI_MU/SIGMA = 0.2 for every arm
+
+# Registered in Phase A, graded PASS by Puck 2026-12-15 before any run.
+# Embedded verbatim so the bound artifact carries the predictions;
+# editing them after a run would change runner_sha256.
+WO015_REGISTERED_PREDICTIONS = [
+    {"arm": "t4", "path": "permutation", "nominal": 0.05, "point": 0.05,
+     "band_low": 0.040, "band_high": 0.060, "label": "INFORMED",
+     "derivation": "iid symmetric: signs iid Rademacher independent of magnitudes; sign-flip distribution conditional on magnitudes is the exact null. Band = nominal +-2SE (SE 0.00487 at n=2000)."},
+    {"arm": "t5", "path": "permutation", "nominal": 0.05, "point": 0.05,
+     "band_low": 0.040, "band_high": 0.060, "label": "INFORMED",
+     "derivation": "Same conditional sign argument as t4."},
+    {"arm": "vol_cluster", "path": "permutation", "nominal": 0.05, "point": 0.05,
+     "band_low": 0.040, "band_high": 0.060, "label": "INFORMED",
+     "derivation": "sign(eps_t)=sign(z_t) independent of sigma_t (even function of past) and of |z_t|; signs iid Rademacher independent of the magnitude vector despite magnitude clustering. Contrast AR(1) measured 0.111 where signs are serially dependent."},
+    {"arm": "t4", "path": "dsr", "nominal": 0.05, "point": 0.05,
+     "band_low": 0.035, "band_high": 0.065, "label": "PARTIALLY INFORMED",
+     "derivation": "At SR=0 the sd/kurtosis delta term is multiplied by sr=O_p(1/sqrt(n)); asymp Var(sr)=1/n. Sample kurtosis diverges (df=4) but multiplied by sr^2 it is negligible; finite 3rd moment gives CLT at slow, unknown rate. Band widened ~5x the +-2SE_MC band."},
+    {"arm": "t5", "path": "dsr", "nominal": 0.05, "point": 0.05,
+     "band_low": 0.043, "band_high": 0.057, "label": "INFORMED",
+     "derivation": "Finite kurtosis 9; plug-in term approx 2*sr^2 negligible at SR~0. Expect tracking Gaussian iid 0.05035. Band approx +-4.5 SE_MC (SE 0.00154 at n=20000)."},
+    {"arm": "vol_cluster", "path": "dsr", "nominal": 0.05, "point": None,
+     "band_low": 0.040, "band_high": 0.075, "label": "PARTIALLY INFORMED",
+     "derivation": "Asymptotically calibrated by the SR=0 argument (gamma4->4.43, plug-in negligible). Finite sample: eps^2 LRV inflation order 30x makes sd_hat fluctuate strongly; mean independent of sd_hat under symmetry, so second-order multiplicative inflation of sr spread, sketch ~0.055-0.065."},
+    {"arm": "t5", "path": "sharpe_ci", "nominal": 0.95, "point": None,
+     "band_low": 0.925, "band_high": 0.955, "label": "PARTIALLY INFORMED",
+     "derivation": "iid resampling captures finite kurtosis 9; expected shortfall is generic percentile ratio-CI undercoverage (Gaussian iid measured 0.9475), worsened modestly by heavy-tail sd noise."},
+    {"arm": "t4", "path": "sharpe_ci", "nominal": 0.95, "point": None,
+     "band_low": 0.80, "band_high": 0.96, "label": "UNINFORMED",
+     "derivation": "At SR=0.2 sd fluctuation enters Sharpe variance at first order; infinite kurtosis => no finite delta variance, stable-type sd fluctuations, bootstrap percentile not generally consistent. No point prediction derivable."},
+    {"arm": "vol_cluster", "path": "sharpe_ci", "nominal": 0.95, "point": None,
+     "band_low": 0.82, "band_high": 0.93, "label": "PARTIALLY INFORMED",
+     "derivation": "At SR=0.2 eps^2 LRV enters Var(sr) at first order (sketch ~2x inflation, SE understated ~1.4x); auto block length keys on eps autocovariance (~0, short blocks) not the ~50-obs square-dependence timescale. Predicted at/below AR(1) measured 0.9215-0.9335."},
+]
+
+
+def _wo015_generator(arm, n, seed, sigma):
+    if arm == "t4":
+        return student_t_noise(n, seed, sigma, 4)
+    if arm == "t5":
+        return student_t_noise(n, seed, sigma, 5)
+    if arm == "vol_cluster":
+        return vol_cluster(n, seed, sigma)
+    raise ValueError(f"unknown WO-015 arm: {arm}")
+
+
+def _wo015_arm_settings(arm):
+    if arm == "t4":
+        return {"generator": "student_t_noise", "df": 4, "sigma_basis": "marginal_sd"}
+    if arm == "t5":
+        return {"generator": "student_t_noise", "df": 5, "sigma_basis": "marginal_sd"}
+    if arm == "vol_cluster":
+        return {"generator": "vol_cluster", "alpha_g": 0.08, "beta_g": 0.90,
+                "sigma_basis": "unconditional_marginal_sd"}
+    raise ValueError(f"unknown WO-015 arm: {arm}")
+
+
+def _wo015_prereg(metric, aux_seed):
+    return PreReg(
+        run_id="wo015", created_utc="2026-01-01T00:00:00Z", hypothesis="h",
+        metric=metric, minimum_effect=0.0, alpha=0.05,
+        n_candidates_tried=1, n_trials=1,
+        seeds={"data": int(aux_seed), "permutation": int(aux_seed),
+               "split": int(aux_seed)},
+        split_scheme="x", bars={"ci_level": 0.95},
+        code_version={"git_sha": "a", "dirty": False},
+    )
+
+
+def _wo015_run_cell(arm, path, n_series, n_perm=WO015_N_PERM,
+                      n_boot=WO015_N_BOOT_DIAGNOSTIC):
+    """Run one WO-015 cell; returns the result dict (no checkpoint I/O)."""
+    arm_idx = WO015_ARMS.index(arm)
+    path_idx = WO015_PATHS.index(path)
+    namespace_seed = WO015_MASTER + 1000 * path_idx + 100 * arm_idx
+    children = np.random.SeedSequence(namespace_seed).spawn(n_series)
+    hits = 0
+    nan_count = 0
+    for child in children:
+        data_seed = int(child.generate_state(1)[0])
+        aux_seed = int(child.spawn(1)[0].generate_state(1)[0])
+        if path == "permutation":
+            r = _wo015_generator(arm, WO015_N_OBS, data_seed, WO015_SIGMA)
+            res = evaluate_mean(r, _wo015_prereg("mean", aux_seed), n_perm, n_boot)
+            if math.isnan(res.corrected_p):
+                nan_count += 1
+            elif res.corrected_p <= WO015_ALPHA:
+                hits += 1
+        elif path == "dsr":
+            r = _wo015_generator(arm, WO015_N_OBS, data_seed, WO015_SIGMA)
+            res = evaluate_sharpe(r, _wo015_prereg("sharpe", aux_seed),
+                                  trial_sharpes=None, n_boot=n_boot)
+            if res.dsr is None or math.isnan(res.dsr):
+                nan_count += 1
+            elif res.dsr > 0.95:
+                hits += 1
+        elif path == "sharpe_ci":
+            r = _wo015_generator(arm, WO015_N_OBS, data_seed, WO015_SIGMA) + WO015_CI_MU
+            res = evaluate_sharpe(r, _wo015_prereg("sharpe", aux_seed),
+                                  trial_sharpes=None, n_boot=n_boot)
+            if (res.ci_raw_low is None or res.ci_raw_high is None
+                    or math.isnan(res.ci_raw_low) or math.isnan(res.ci_raw_high)):
+                nan_count += 1
+            elif res.ci_raw_low <= WO015_CI_MU / WO015_SIGMA <= res.ci_raw_high:
+                hits += 1
+        else:
+            raise ValueError(f"unknown WO-015 path: {path}")
+    measured = hits / n_series
+    return {
+        "arm": arm,
+        "path": path,
+        "measured": measured,
+        "hits": hits,
+        "nan_count": nan_count,
+        "n_series": n_series,
+        "n_obs": WO015_N_OBS,
+        "sigma": WO015_SIGMA,
+        "alpha": WO015_ALPHA,
+        "n_perm": n_perm if path == "permutation" else None,
+        "n_boot": n_boot,
+        "master_seed": WO015_MASTER,
+        "namespace_seed": namespace_seed,
+        "seeding": "SeedSequence(master+1000*path_idx+100*arm_idx).spawn(n_series); "
+                   "data seed=generate_state, aux seed=child.spawn(1)",
+        "mc_se_at_measured": math.sqrt(measured * (1.0 - measured) / n_series),
+        "arm_settings": _wo015_arm_settings(arm),
+        "true_sharpe_ci_arm": (WO015_CI_MU / WO015_SIGMA) if path == "sharpe_ci" else None,
+    }
+
+
+def run_widening_validation(out_dir=RESULTS_DIR, unbound=False, pilot=False, repo="."):
+    """WO-015 widening runner. Pilot: 20 series/cell, checkpoints only,
+    returns (summary_dict, None). Full: bound artifact + 9 checkpoints."""
+    start_time = datetime.now(timezone.utc)
+    t0 = time.time()
+    os.makedirs(out_dir, exist_ok=True)
+    start_fields = binding_fields(repo)
+    start_sha = start_fields["git_sha"]
+
+    cells = []
+    for arm in WO015_ARMS:
+        for path in WO015_PATHS:
+            n_series = WO015_PILOT_N if pilot else WO015_COUNTS[path]
+            n_boot = WO015_N_BOOT_CI if path == "sharpe_ci" else WO015_N_BOOT_DIAGNOSTIC
+            ct0 = time.time()
+            cell = _wo015_run_cell(arm, path, n_series, n_boot=n_boot)
+            cell["wall_clock_seconds"] = time.time() - ct0
+            cell["pilot"] = bool(pilot)
+            ckpt_name = f"wo015_pilot_{arm}_{path}" if pilot else f"wo015_{arm}_{path}"
+            _ckpt(out_dir, ckpt_name, cell)
+            cells.append(cell)
+            proj = ""
+            if pilot:
+                proj = (f" projected_full_s={(cell['wall_clock_seconds'] * WO015_COUNTS[path] / n_series):.1f}")
+            print(f"[wo015{'/pilot' if pilot else ''}/{arm}/{path}] "
+                  f"n={n_series} measured={cell['measured']:.4f} "
+                  f"nan={cell['nan_count']} wall={cell['wall_clock_seconds']:.1f}s{proj}")
+
+    end_time = datetime.now(timezone.utc)
+    wall_clock = time.time() - t0
+    # Binding integrity re-check (results/ excluded from dirty check)
+    end_sha, end_dirty, end_untracked = git_info(repo)
+    if end_sha != start_sha:
+        raise RuntimeError(f"HEAD changed during run: {start_sha} -> {end_sha}; "
+                           "binding integrity broken")
+    if end_dirty != start_fields["dirty"] or end_untracked != start_fields["untracked_files"]:
+        raise RuntimeError("Tree cleanliness changed during run; binding integrity broken")
+
+    if pilot:
+        projection = {
+            f"{c['arm']}/{c['path']}": c["wall_clock_seconds"] * WO015_COUNTS[c["path"]] / c["n_series"]
+            for c in cells
+        }
+        summary = {
+            "pilot": True,
+            "cells": cells,
+            "projected_full_wall_seconds_per_cell": projection,
+            "projected_full_wall_seconds_total": sum(projection.values()),
+            "wall_clock_seconds": wall_clock,
+            "binding_status": "UNBOUND" if unbound else "BOUND",
+            "git_sha": start_sha,
+        }
+        return summary, None
+
+    final = dict(start_fields)
+    final.update({
+        "convention": "WO-015 widening: permutation corrected_p<=0.05 (n_candidates=1); "
+                      "DSR>0.95 at N=1 via evaluate_sharpe (null_theoretical); "
+                      "Sharpe CI coverage of ci_raw at true SR=0.2",
+        "registered_predictions": WO015_REGISTERED_PREDICTIONS,
+        "cells": cells,
+        "settings": {
+            "arms": list(WO015_ARMS),
+            "paths": list(WO015_PATHS),
+            "counts_per_arm": dict(WO015_COUNTS),
+            "n_obs": WO015_N_OBS,
+            "sigma": WO015_SIGMA,
+            "alpha": WO015_ALPHA,
+            "n_perm": WO015_N_PERM,
+            "n_boot_diagnostic": WO015_N_BOOT_DIAGNOSTIC,
+            "n_boot_ci": WO015_N_BOOT_CI,
+            "master_seed": WO015_MASTER,
+            "ci_mu": WO015_CI_MU,
+            "ci_true_sharpe": WO015_CI_MU / WO015_SIGMA,
+        },
+        "start_time_utc": start_time.strftime("%Y%m%dT%H%M%SZ"),
+        "end_time_utc": end_time.strftime("%Y%m%dT%H%M%SZ"),
+        "wall_clock_seconds": wall_clock,
+        "unbound": bool(unbound),
+        "binding_status": "UNBOUND" if unbound else "BOUND",
+        "pilot": False,
+    })
+    ts = end_time.strftime("%Y%m%dT%H%M%SZ")
+    path = os.path.join(out_dir, f"selfvalidation_wo015_{ts}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(final, f, sort_keys=True, indent=2)
+    return final, path
+
+
 def main():
     parser = argparse.ArgumentParser(description="Self-validation v3 runner (hash-bound)")
     parser.add_argument("--unbound", action="store_true",
@@ -378,6 +615,10 @@ def main():
     parser.add_argument("--master", type=int, default=20261125)
     parser.add_argument("--sigma", type=float, default=0.01)
     parser.add_argument("--alpha", type=float, default=0.05)
+    parser.add_argument("--widening", action="store_true",
+                        help="WO-015 widening runner instead of run_validation")
+    parser.add_argument("--pilot", action="store_true",
+                        help="WO-015 pilot (20 series/cell, checkpoints only); requires --widening")
     args = parser.parse_args()
 
     repo = "."
@@ -385,6 +626,27 @@ def main():
     start_sha, start_dirty, start_untracked = enforce_clean_tree(
         allow_unbound=args.unbound, repo=repo
     )
+
+    if args.widening:
+        final, path = run_widening_validation(
+            out_dir=args.out_dir, unbound=args.unbound, pilot=args.pilot, repo=repo,
+        )
+        if args.pilot:
+            print(f"pilot projected_full_wall_seconds_total: "
+                  f"{final['projected_full_wall_seconds_total']:.1f}")
+            for k, v in final["projected_full_wall_seconds_per_cell"].items():
+                print(f"  {k}: {v:.1f}s")
+        else:
+            print(path)
+            print(f"binding_status: {final['binding_status']}")
+            print(f"git_sha: {final['git_sha']}")
+            print(f"dirty: {final['dirty']}")
+            print(f"wall_clock_seconds: {final['wall_clock_seconds']:.1f}")
+            ok, reason = verify_binding(final, repo)
+            print(f"binding verification: {'PASS' if ok else 'FAIL'} - {reason}")
+        return
+    if args.pilot:
+        parser.error("--pilot requires --widening")
 
     final, path = run_validation(
         out_dir=args.out_dir,
