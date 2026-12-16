@@ -1219,7 +1219,7 @@ def main():
             ok, reason = verify_binding(final, repo)
             print(f"binding verification: {'PASS' if ok else 'FAIL'} - {reason}")
         return
-    if args.pilot:
+    if args.pilot and not (args.widening or args.power_grid or args.skew):
         parser.error("--pilot requires --widening or --power-grid or --skew")
 
     if args.skew:
