@@ -10,6 +10,108 @@ pip install parapix
 
 Requires Python >= 3.12.
 
+## Quick start (no code)
+
+```
+pip install parapix
+parapix check returns.csv
+```
+
+CSV format: one row per period, an optional header row, and the chosen column holds per-period returns as decimals (`0.01` means 1%).
+
+The wizard reads the CSV, asks a few plain-English questions (how many strategy variants you tried, what search you did, the smallest effect that would matter), and prints a plain verdict plus the full report. Every question can also be answered with a flag for scripts: `parapix check --help` lists them.
+
+Sample session (verbatim from an actual run on a 300-row synthetic returns file):
+
+```
+Using column 0 ('returns'): the first column that is numeric in every row.
+How many strategy variants did you try before picking this one?
+Count everything, including the ones that failed.
+Number of variants tried: 3
+Describe the search you did: which strategies, parameters, or ideas you compared.
+This is recorded with the verdict (empty caps a STRONG result at PROMISING).
+Search space (one line): 3 moving-average windows
+Smallest effect that would matter to you, in per-period Sharpe.
+Press Enter to accept the suggested default 0.05.
+Minimum effect [0.05]: 
+
+Parapix check: returns.csv
+
+Plain verdict: STRONG - the evidence for a real edge is strong
+PASS/FAIL: PASS
+Reasons:
+  - (none)
+Warnings:
+  - (none)
+
+# Verdict: STRONG
+
+State is a plain-language reading of evidence strength; PASS/FAIL is the prereg-gated conjunction, and the two can disagree.
+
+- State: STRONG
+- Verdict (PASS/FAIL): PASS
+- prereg_hash: 3e100484aeb7410d715fb44006bb62edcc9bd0a0808da354a24b6670e89ab070
+- git_sha: 0.5.0
+- threshold_version: 1.2.0
+- warnings: []
+
+Threshold table (PLAIN_VERDICT_VERSION=1.2.0):
+- INSUFFICIENT_N_OBS_MIN = 30 (n_obs < 30 -> INSUFFICIENT_DATA)
+- STRONG: corrected_p <= 0.2 * alpha
+- PROMISING: 0.2 * alpha < corrected_p <= alpha
+- NO_EVIDENCE: corrected_p > alpha
+- MDE_POWER = 0.8 (minimum detectable effect at power 0.80; mean path at alpha/n_candidates_tried, Sharpe path at alpha, on the estimate scale, conditional on observed volatility)
+- UNDERPOWERED: corrected_p > alpha and mde > prereg.minimum_effect and prereg.minimum_effect > 0
+- INSUFFICIENT_DATA also if sample-V small-N warning present
+
+## Reasons
+- (none)
+
+## Details
+- estimate: 0.935983418503967
+- ci_low: 0.7951623274721439
+- ci_high: 1.1027527315666137
+- ci_level: 0.95
+- n_obs: 300
+- corrected_p: 0.0
+- mde: 0.1922032709079173
+- p_method: deflated_sharpe
+- p_raw: None
+- sr_raw: 0.9853023759211563
+- sr0: 0.04931895741718929
+- dsr: 1.0
+- ci_raw_low: 0.8444812848893332
+- ci_raw_high: 1.152071688983803
+- trial_sr_std: 0.05783149319662402
+- trial_sr_rule: null_theoretical
+- skew: -0.3651961337705693
+- kurtosis: 2.7583476970112786
+- warnings: ()
+- data_fingerprint: 15ceaa57d13a374763adbd63d97b350dec5dadee909453bbd528c84aaf24eaf1
+- parapix_version: 0.5.0
+- prereg.alpha: 0.05
+- prereg.minimum_effect: 0.05
+
+Recorded settings (what went into the preregistration):
+  run_id: returns-20261216T214330Z
+  created_utc: 2026-12-16T21:43:30Z
+  metric: sharpe
+  column: 0
+  alpha: 0.05 (default; pass --alpha to change)
+  minimum_effect: 0.05 (suggested default accepted with Enter)
+  trials: 3 (used as n_trials and n_candidates_tried; answered at the prompt)
+  search_space: '3 moving-average windows' (answered at the prompt)
+  seeds: data=20261216, permutation=20261217, split=20261218 (fixed defaults)
+  bars: ci_level=0.95
+  code_version: git_sha='0.5.0' (from parapix.__version__), dirty=False
+  n_boot: 1999
+
+Reproduce this run non-interactively:
+  parapix check returns.csv --trials 3 --search-space '3 moving-average windows' --minimum-effect 0.05 --alpha 0.05 --metric sharpe --column 0 --yes
+```
+
+The last line of every run is the exact non-interactive command that reproduces it.
+
 ## v0.1 validation bars
 
 Every number below comes from a bound artifact with its settings recorded.

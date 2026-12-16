@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — 2026-12-16
+
+### Added
+- **`parapix check` command-line wizard (WO-024)**: new `src/parapix/cli.py` (stdlib `argparse` only, no new dependencies) and the `parapix = "parapix.cli:main"` console script. `parapix check <csv>` reads a CSV of per-period returns (header auto-detected, default column = first numeric column, `--column NAME|INDEX` to override) and asks plain-English questions for anything it cannot know: `--trials` (how many strategy variants you tried, failures included) and `--search-space` are prompted in a terminal and are hard errors when missing in non-interactive use (no TTY or `--yes`) — never silent defaults. `--minimum-effect` is prompted with a suggested default (0.05 per-period Sharpe, 0.0005 mean), `--alpha` defaults to 0.05, seeds are fixed defaults, and every recorded answer is printed. Percent-looking data (median |value| > 0.5) is never rescaled silently: the wizard asks, and non-interactive runs require `--percent` (or `--no-percent`). Output starts with the plain-language state and PASS/FAIL with reasons, then warnings verbatim and the full `render()` report, and ends with the exact non-interactive command that reproduces the run. Exit 0 on a completed evaluation (whatever the verdict), 2 on input/usage errors.
+- `tests/test_cli.py`: 39 hermetic tests (tmp CSV fixtures, monkeypatched prompts).
+
+### Changed
+- Version bump 0.4.3 → 0.5.0 (`pyproject.toml`, `src/parapix/__init__.py`, `src/parapix/evaluate.py` fallback). Additive front end only: no math change, no behavior change to the library API; `PLAIN_VERDICT_VERSION` unchanged (`1.2.0`); pinned math files untouched.
+
 ## 0.4.3 — 2026-12-16
 
 ### Changed

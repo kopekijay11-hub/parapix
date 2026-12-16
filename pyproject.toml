@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "parapix"
-version = "0.4.3"
+version = "0.5.0"
 description = "Is this strategy's edge real, or is it noise?"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -21,6 +21,9 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
 ]
+
+[project.scripts]
+parapix = "parapix.cli:main"
 
 [project.optional-dependencies]
 test = [
