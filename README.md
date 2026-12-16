@@ -1,4 +1,4 @@
-Parapix v0.4.0 — a toolkit for testing the statistical significance of trading strategy returns. It provides block-bootstrap confidence intervals for mean and Sharpe ratio (with iid and dependent data), a permutation test for the null of zero skill, and the Deflated Sharpe Ratio (DSR) for multiple-testing correction.
+Parapix — a toolkit for testing the statistical significance of trading strategy returns. It provides block-bootstrap confidence intervals for mean and Sharpe ratio (with iid and dependent data), a permutation test for the null of zero skill, and the Deflated Sharpe Ratio (DSR) for multiple-testing correction.
 
 [![PyPI version](https://img.shields.io/pypi/v/parapix.svg)](https://pypi.org/project/parapix/)
 
@@ -232,6 +232,23 @@ The minimum detectable effect (MDE) stamped on `Results.mde` claims: at a true e
 | DSR Sharpe | 1000 | 0.6395 (0.01074) HIT | 0.8150 (0.00868) HIT | 0.9260 (0.00585) HIT |
 
 All 24 measured values fall inside their registered bands — no misses. Band definitions and per-cell details are in the bound artifact (`registered_predictions`, `cells`).
+
+## WO-021: Skewed-null validation
+
+Every generator above is symmetric, so sign-flip validity is close to construction; skewed returns are the likeliest real-user failure mode and were unmeasured. The skewed null is a standardized lognormal arm (draw `Y ~ LogNormal(0, s)`, then `X = sigma*(Y - E[Y])/SD[Y]`, so `E[X] = 0` and `SD[X] = sigma` exactly). Skewness `gamma1 = +1.0` (`skew_pos`, trend/long-option-like) and `-1.0` (`skew_neg`, the exact mirror, short-vol/crash-risk-like); native raw kurtosis ~4.85 is bundled because skew and kurtosis travel together in this family, so the claim is bounded as **skew-dominant** — WO-015 t5 (excess kurtosis 6, raw 9) is the calibrated kurtosis control (its DSR measured 0.0502).
+
+Settings (bound artifact `results/selfvalidation_wo021_20261216T092531Z.json`, git_sha `ef82fc4`, dirty=false, BOUND, wall 10240.5s): n_obs=1000, sigma=0.01, alpha=0.05, master_seed=20261216; permutation n_series=4000/arm (n_perm=999, one-sided), DSR n_series=20000/arm (N=1, direct dsr.py, null-theoretical trial_sr_std), Sharpe CI n_series=2000/arm (planted edge mu=0.2*sigma, true SR 0.2, n_boot=999). Predictions were registered before the run (embedded verbatim in the artifact).
+
+| arm | path | measured (MCSE) | registered | result |
+|---|---|---|---|---|
+| skew_pos | permutation | 0.0460 (0.00331) | [0.046, 0.066], point 0.056 | HIT |
+| skew_pos | DSR (N=1) | 0.0488 (0.00152) | [0.040, 0.060], point 0.050 | HIT |
+| skew_pos | Sharpe CI | 0.9480 (0.00496) | [0.82, 0.96] (UNINFORMED) | HIT |
+| skew_neg | permutation | 0.0553 (0.00361) | [0.034, 0.054], point 0.044 | **MISS** |
+| skew_neg | DSR (N=1) | 0.0498 (0.00154) | [0.040, 0.060], point 0.050 | HIT |
+| skew_neg | Sharpe CI | 0.9420 (0.00523) | [0.82, 0.96] (UNINFORMED) | HIT |
+
+Five of six cells hit; **one miss, reported as a miss**: the mirror arm's one-sided permutation FPR was predicted to deflate below 0.05 (Edgeworth direction), but measured 0.0553 — slightly above nominal, outside the registered band's upper edge 0.054. The `skew_pos` permutation FPR likewise did not show the predicted inflation (measured 0.0460, below nominal), though it landed inside its band. Read together, the one-sided permutation FPR under gamma1=±1.0 skew at n=1000 did not move in the predicted direction for either arm; the observed deviations are of order the MCSE (~0.003–0.004) and the claim that survives is bounded: DSR (2/2) and Sharpe CI (2/2) stayed within band, and no arm produced a large FPR inflation. Skew magnitude ±1.0 with bundled raw kurtosis ~4.85 did not reproduce the AR(1)-scale permutation inflation (0.111) seen under sign dependence.
 
 ## Reading the verdict (plain-language layer)
 

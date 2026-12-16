@@ -1,0 +1,27 @@
+{
+  "alpha": 0.05,
+  "arm": "skew_neg",
+  "arm_settings": {
+    "gamma1": -1.0,
+    "generator": "skew_lognormal",
+    "label": "short-vol / crash-risk-like (negative skew)",
+    "sigma_basis": "marginal_sd"
+  },
+  "dsr_path": "direct dsr.py at N=1, null-theoretical trial_sr_std=1/sqrt(n-1)",
+  "hits": 997,
+  "master_seed": 20261216,
+  "mc_se_at_measured": 0.0015389115877788432,
+  "measured": 0.04985,
+  "n_boot": 99,
+  "n_obs": 1000,
+  "n_perm": null,
+  "n_series": 20000,
+  "namespace_seed": 20262316,
+  "nan_count": 0,
+  "path": "dsr",
+  "pilot": false,
+  "seeding": "SeedSequence(master+1000*path_idx+100*arm_idx).spawn(n_series); data seed=generate_state, aux seed=child.spawn(1)",
+  "sigma": 0.01,
+  "true_sharpe_ci_arm": null,
+  "wall_clock_seconds": 25.81465435028076
+}

@@ -1,0 +1,27 @@
+{
+  "alpha": 0.05,
+  "arm": "skew_neg",
+  "arm_settings": {
+    "gamma1": -1.0,
+    "generator": "skew_lognormal",
+    "label": "short-vol / crash-risk-like (negative skew)",
+    "sigma_basis": "marginal_sd"
+  },
+  "dsr_path": null,
+  "hits": 221,
+  "master_seed": 20261216,
+  "mc_se_at_measured": 0.0036123897041985932,
+  "measured": 0.05525,
+  "n_boot": 99,
+  "n_obs": 1000,
+  "n_perm": 999,
+  "n_series": 4000,
+  "namespace_seed": 20261316,
+  "nan_count": 0,
+  "path": "permutation",
+  "pilot": false,
+  "seeding": "SeedSequence(master+1000*path_idx+100*arm_idx).spawn(n_series); data seed=generate_state, aux seed=child.spawn(1)",
+  "sigma": 0.01,
+  "true_sharpe_ci_arm": null,
+  "wall_clock_seconds": 878.6313827037811
+}
