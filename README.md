@@ -207,18 +207,27 @@ All nine measured values fall inside their registered bands — no misses. Claim
 ## Reading the verdict (plain-language layer)
 
 Parapix also ships a presentation-only layer (`parapix.plain`) that maps a
-`(prereg, results)` pair to one of four evidence-strength states: `STRONG`,
-`PROMISING`, `NO_EVIDENCE`, `INSUFFICIENT_DATA`. It never changes any
-statistic, test, seed, or Results field and never enters a hash.
+`(prereg, results)` pair to one of five evidence-strength states: `STRONG`,
+`PROMISING`, `NO_EVIDENCE`, `UNDERPOWERED`, `INSUFFICIENT_DATA`. It never
+changes any statistic, test, seed, or Results field and never enters a hash.
 
 - `INSUFFICIENT_DATA` overrides every other state on thin data (n_obs < 30, or
   the sample-V small-N warning is present).
 - Otherwise the state bands on `corrected_p` vs `prereg.alpha`:
   `STRONG` if `corrected_p <= 0.2 * alpha`, `PROMISING` if
-  `0.2 * alpha < corrected_p <= alpha`, `NO_EVIDENCE` if
-  `corrected_p > alpha`.
+  `0.2 * alpha < corrected_p <= alpha`.
+- On a non-rejection (`corrected_p > alpha`), the state is `UNDERPOWERED` if
+  `Results.mde > prereg.minimum_effect` and `prereg.minimum_effect > 0` —
+  the minimum detectable effect at power 0.80, conditional on the observed
+  volatility and n_obs, exceeds the effect declared to matter, so the
+  non-rejection is uninformative about effects of the declared size.
+  Otherwise it is `NO_EVIDENCE`. `MDE` is stamped on `Results` by both
+  evaluators at evaluation time (mean path at level
+  `alpha / n_candidates_tried`, Sharpe path at `alpha` on the
+  net-of-selection estimate scale) and rendered in every plain report;
+  `STRONG`/`PROMISING` are never demoted by it.
 - All thresholds live in one table, `parapix.plain.THRESHOLDS`, versioned
-  `PLAIN_VERDICT_VERSION = "1.0.0"`, printed in every rendered report.
+  `PLAIN_VERDICT_VERSION = "1.2.0"`, printed in every rendered report.
 - Raw numbers remain under a `## Details` section; the verdict never replaces them.
 - State and PASS/FAIL can disagree: "State is a plain-language reading of
   evidence strength; PASS/FAIL is the prereg-gated conjunction, and the two

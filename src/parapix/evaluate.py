@@ -8,6 +8,7 @@ from parapix.permtest import permutation_pvalue
 import importlib.metadata
 
 from parapix.prereg import PreReg, content_hash, data_fingerprint
+from scipy.stats import chi2, norm
 
 try:
     from parapix import __version__ as _PKG_VERSION
@@ -26,6 +27,15 @@ MIN_N_OBS = 10
 
 # Fraction of exact zeros at/above which a (non-gating) warning is emitted.
 ZERO_FRACTION_WARN = 0.5
+
+# Minimum detectable effect (MDE) is computed at this power (WO-016).
+MDE_POWER = 0.80
+
+# Ljung-Box autocorrelation warning (WO-016): lags m, warn iff p < threshold.
+LJUNG_BOX_M = 10
+LJUNG_BOX_M_SMALL = 5
+LJUNG_BOX_SMALL_N = 20
+LJUNG_BOX_WARN_P = 0.01
 
 
 def _validate_returns(returns):
@@ -85,6 +95,69 @@ def _zero_fraction_warning(x):
     return ()
 
 
+def _ljung_box(x, m=None):
+    """Ljung-Box Q statistic and chi-square p-value (Ljung & Box 1978).
+
+    Q = n(n+2) * sum_{k=1..m} rho_k^2 / (n-k), df = m, with rho_k the
+    sample autocorrelation (full-sum denominator). Returns (Q, p, m).
+    Consumes no RNG.
+    """
+    import numpy as np
+
+    n = int(x.shape[0])
+    if m is None:
+        m = LJUNG_BOX_M if n >= LJUNG_BOX_SMALL_N else LJUNG_BOX_M_SMALL
+    e = x - float(x.mean())
+    denom = float(e @ e)
+    if denom <= 0.0 or not math.isfinite(denom):
+        return float("nan"), float("nan"), m
+    total = 0.0
+    for k in range(1, m + 1):
+        rho = float(e[k:] @ e[: n - k]) / denom
+        total += rho * rho / (n - k)
+    q = n * (n + 2) * total
+    p = float(chi2.sf(q, df=m)) if math.isfinite(q) else float("nan")
+    return q, p, m
+
+
+def _autocorrelation_warning(x):
+    """Non-gating warning tuple when Ljung-Box detects serial dependence."""
+    q, p, m = _ljung_box(x)
+    if math.isfinite(p) and p < LJUNG_BOX_WARN_P:
+        return (
+            f"autocorrelation warning: Ljung-Box Q(m={m})={q:.1f}, "
+            f"p={p:.4f} < 0.01 — returns show serial dependence; "
+            "permutation FPR and CI coverage degrade under sign dependence "
+            "(measured: AR(1) phi=0.3 permutation FPR 0.111 vs 0.05 nominal; "
+            "vol-cluster Sharpe CI coverage 0.8915 vs 0.95 nominal)",
+        )
+    return ()
+
+
+def _mde_mean(x, prereg):
+    """MDE at power MDE_POWER, level alpha/n_candidates_tried (WO-016)."""
+    import numpy as np
+
+    n = int(x.shape[0])
+    sd = float(np.std(x, ddof=1))
+    alpha_eff = prereg.alpha / prereg.n_candidates_tried
+    return float((norm.ppf(1.0 - alpha_eff) + norm.ppf(MDE_POWER)) * sd / math.sqrt(n))
+
+
+def _mde_sharpe(sr_raw, skew, kurtosis, n_obs, alpha):
+    """MDE on the net-of-SR0 (estimate) scale (WO-016, D3).
+
+    Wald SE from dsr.py evaluated at observed sr_raw/skew/kurtosis;
+    None when the denominator guard trips (same guard as dsr/psr).
+    """
+    den_sq = 1.0 - skew * sr_raw + ((kurtosis - 1.0) / 4.0) * sr_raw * sr_raw
+    if not math.isfinite(den_sq) or den_sq <= 0.0 or n_obs < 2:
+        return None
+    se = math.sqrt(den_sq / (n_obs - 1))
+    mde = (norm.ppf(1.0 - alpha) + norm.ppf(MDE_POWER)) * se
+    return float(mde) if math.isfinite(mde) else None
+
+
 def _parapix_version():
     try:
         return importlib.metadata.version("parapix")
@@ -115,6 +188,7 @@ class Results:
     warnings: tuple = ()
     data_fingerprint: Optional[str] = None
     parapix_version: Optional[str] = None
+    mde: Optional[float] = None
 
 
 def evaluate_mean(returns, prereg: PreReg, n_perm, n_boot):
@@ -140,9 +214,10 @@ def evaluate_mean(returns, prereg: PreReg, n_perm, n_boot):
         p_method="signflip_permutation_bonferroni",
         prereg_hash=prereg_hash,
         p_raw=p_raw,
-        warnings=_zero_fraction_warning(x),
+        warnings=_zero_fraction_warning(x) + _autocorrelation_warning(x),
         data_fingerprint=data_fingerprint(x),
         parapix_version=_parapix_version(),
+        mde=_mde_mean(x, prereg),
     )
 
 
@@ -224,6 +299,7 @@ def evaluate_sharpe(returns, prereg: PreReg, trial_sharpes=None, n_boot: int = 1
             "small-N sample-V: PASS conservative",
             "under sample-V at small N a PASS is conservative and a FAIL is weak evidence",
         )
+    warnings = warnings + _autocorrelation_warning(x)
 
     prereg_hash = content_hash(prereg)
     return Results(
@@ -247,4 +323,5 @@ def evaluate_sharpe(returns, prereg: PreReg, trial_sharpes=None, n_boot: int = 1
         warnings=warnings,
         data_fingerprint=data_fingerprint(x),
         parapix_version=_parapix_version(),
+        mde=_mde_sharpe(sr_raw, skew, kurt, n_obs, prereg.alpha),
     )

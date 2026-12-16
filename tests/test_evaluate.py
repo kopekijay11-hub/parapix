@@ -50,6 +50,7 @@ def test_results_roundtrip():
         "p_raw": res.p_raw,
         "data_fingerprint": res.data_fingerprint,
         "parapix_version": res.parapix_version,
+        "mde": res.mde,
     }
     
     from parapix.evaluate import Results
@@ -67,3 +68,4 @@ def test_results_roundtrip():
     assert res.p_raw == res2.p_raw
     assert res.data_fingerprint == res2.data_fingerprint
     assert res.parapix_version == res2.parapix_version
+    assert res.mde == res2.mde

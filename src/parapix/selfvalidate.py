@@ -622,6 +622,214 @@ def run_widening_validation(out_dir=RESULTS_DIR, unbound=False, pilot=False, rep
     return final, path
 
 
+# ---------------------------------------------------------------------------
+# WO-016 power-grid validation (Phase A grade PASS with D4 ruling, 2026-12-15)
+# Additive only: run_validation / WO-015 widening above are untouched.
+# Validates the MDE claim empirically: at true effect = population MDE
+# (normal approximation, sigma_true), rejection rate through the real
+# evaluate path should be ~0.80. Rejection = corrected_p <= alpha (the
+# test the MDE formula prices), not the verdict PASS conjunction.
+# ---------------------------------------------------------------------------
+
+WO016_MASTER = 20261216
+WO016_PATHS = ("permutation_mean", "dsr_sharpe")
+WO016_N_OBS_GRID = (100, 150, 250, 1000)
+WO016_MULTIPLIERS = (0.8, 1.0, 1.25)
+WO016_N_SERIES = 2000
+WO016_PILOT_N = 20
+WO016_N_PERM = 999
+WO016_N_BOOT_DIAGNOSTIC = 99  # CI not tallied in power cells (disclosed)
+WO016_SIGMA = 0.01
+WO016_ALPHA = 0.05
+
+# Registered in Phase A before any run; band = point +- (4*MCSE_at_point
+# at n_series=2000 + discreteness allowance). Points from the normal
+# approximation Phi(k*Z - z_{1-alpha}), Z = 2.486475 at alpha=0.05:
+# k=0.8 -> 0.6347, k=1.0 -> 0.8000, k=1.25 -> 0.9283.
+WO016_POINTS = {0.8: 0.6347, 1.0: 0.8000, 1.25: 0.9283}
+WO016_BANDS = {
+    ("permutation_mean", 1000): {0.8: (0.587, 0.683), 1.0: (0.759, 0.841), 1.25: (0.900, 0.956)},
+    ("permutation_mean", 250): {0.8: (0.577, 0.693), 1.0: (0.749, 0.851), 1.25: (0.890, 0.966)},
+    ("permutation_mean", 150): {0.8: (0.572, 0.698), 1.0: (0.744, 0.856), 1.25: (0.885, 0.971)},
+    ("permutation_mean", 100): {0.8: (0.562, 0.708), 1.0: (0.734, 0.866), 1.25: (0.875, 0.981)},
+    ("dsr_sharpe", 1000): {0.8: (0.577, 0.693), 1.0: (0.749, 0.851), 1.25: (0.890, 0.966)},
+    ("dsr_sharpe", 250): {0.8: (0.567, 0.703), 1.0: (0.739, 0.861), 1.25: (0.880, 0.976)},
+    ("dsr_sharpe", 150): {0.8: (0.557, 0.713), 1.0: (0.729, 0.871), 1.25: (0.870, 0.986)},
+    ("dsr_sharpe", 100): {0.8: (0.542, 0.728), 1.0: (0.714, 0.886), 1.25: (0.855, 1.000)},
+}
+WO016_DERIVATION = (
+    "Normal approximation: point = Phi(k*(z_{1-alpha}+z_0.80) - z_{1-alpha}) at "
+    "alpha=0.05. Band = point +- (4*MCSE(point, n_series=2000) + discreteness "
+    "allowance); allowances cover the t-vs-z critical-value shift at small n, "
+    "permutation discreteness (mean path), and Wald plug-in skew/kurtosis "
+    "noise (Sharpe path). A two-sided-alpha error would give k=1 power 0.70, "
+    "outside every n>=250 band."
+)
+WO016_REGISTERED_PREDICTIONS = [
+    {"path": path, "n_obs": n_obs, "multiplier": k, "point": WO016_POINTS[k],
+     "band_low": WO016_BANDS[(path, n_obs)][k][0],
+     "band_high": WO016_BANDS[(path, n_obs)][k][1],
+     "label": "INFORMED", "derivation": WO016_DERIVATION}
+    for path in WO016_PATHS for n_obs in WO016_N_OBS_GRID for k in WO016_MULTIPLIERS
+]
+
+
+def _wo016_zsum():
+    from scipy.stats import norm
+
+    return float(norm.ppf(1.0 - WO016_ALPHA) + norm.ppf(0.80))
+
+
+def _wo016_true_mu(path, n_obs, k, sigma=WO016_SIGMA):
+    """Population mu at k x population MDE (sigma_true), per A4 design."""
+    zsum = _wo016_zsum()
+    if path == "permutation_mean":
+        return k * zsum * sigma / math.sqrt(n_obs)
+    if path == "dsr_sharpe":
+        sr_mde = (zsum / math.sqrt(n_obs - 1)) / math.sqrt(1.0 - zsum * zsum / (2.0 * (n_obs - 1)))
+        return k * sr_mde * sigma
+    raise ValueError(f"unknown WO-016 path: {path}")
+
+
+def _wo016_prereg(path, aux_seed):
+    return PreReg(
+        run_id="wo016", created_utc="2026-01-01T00:00:00Z", hypothesis="h",
+        metric=("mean" if path == "permutation_mean" else "sharpe"),
+        minimum_effect=0.0, alpha=WO016_ALPHA,
+        n_candidates_tried=1, n_trials=1,
+        seeds={"data": int(aux_seed), "permutation": int(aux_seed), "split": int(aux_seed)},
+        split_scheme="x", bars={"ci_level": 0.95},
+        code_version={"git_sha": "a", "dirty": False},
+    )
+
+
+def _wo016_run_cell(path, n_obs, k, n_series):
+    path_idx = WO016_PATHS.index(path)
+    n_idx = WO016_N_OBS_GRID.index(n_obs)
+    k_idx = WO016_MULTIPLIERS.index(k)
+    namespace_seed = WO016_MASTER + 100000 * path_idx + 10000 * n_idx + 1000 * k_idx
+    mu = _wo016_true_mu(path, n_obs, k)
+    children = np.random.SeedSequence(namespace_seed).spawn(n_series)
+    hits = 0
+    nan_count = 0
+    for child in children:
+        data_seed = int(child.generate_state(1)[0])
+        aux_seed = int(child.spawn(1)[0].generate_state(1)[0])
+        r = injected_edge(n_obs, data_seed, WO016_SIGMA, mu)
+        if path == "permutation_mean":
+            res = evaluate_mean(r, _wo016_prereg(path, aux_seed), WO016_N_PERM, WO016_N_BOOT_DIAGNOSTIC)
+        else:
+            res = evaluate_sharpe(r, _wo016_prereg(path, aux_seed), n_boot=WO016_N_BOOT_DIAGNOSTIC)
+        if res.corrected_p is None or math.isnan(res.corrected_p):
+            nan_count += 1
+        elif res.corrected_p <= WO016_ALPHA:
+            hits += 1
+    measured = hits / n_series
+    band_low, band_high = WO016_BANDS[(path, n_obs)][k]
+    return {
+        "path": path, "n_obs": n_obs, "multiplier": k, "true_mu": mu,
+        "true_sharpe": mu / WO016_SIGMA, "measured": measured, "hits": hits,
+        "nan_count": nan_count, "n_series": n_series, "sigma": WO016_SIGMA,
+        "alpha": WO016_ALPHA, "n_perm": WO016_N_PERM if path == "permutation_mean" else None,
+        "n_boot_diagnostic": WO016_N_BOOT_DIAGNOSTIC,
+        "diagnostic_ci_not_tallied": True,
+        "master_seed": WO016_MASTER, "namespace_seed": namespace_seed,
+        "seeding": "SeedSequence(master+100000*path_idx+10000*n_idx+1000*k_idx).spawn(n_series); "
+                   "data seed=generate_state, aux seed=child.spawn(1)",
+        "mc_se_at_measured": math.sqrt(measured * (1.0 - measured) / n_series),
+        "registered_point": WO016_POINTS[k], "registered_band": [band_low, band_high],
+        "hit": bool(band_low <= measured <= band_high),
+        "rejection": "corrected_p <= alpha through the real evaluate path",
+    }
+
+
+def run_power_grid_validation(out_dir=RESULTS_DIR, unbound=False, pilot=False, repo="."):
+    """WO-016 power-grid runner. Pilot: 20 series/cell, checkpoints only,
+    returns (summary_dict, None). Full: bound artifact + 24 checkpoints."""
+    start_time = datetime.now(timezone.utc)
+    t0 = time.time()
+    os.makedirs(out_dir, exist_ok=True)
+    start_fields = binding_fields(repo)
+    start_sha = start_fields["git_sha"]
+
+    cells = []
+    for path in WO016_PATHS:
+        for n_obs in WO016_N_OBS_GRID:
+            for k in WO016_MULTIPLIERS:
+                n_series = WO016_PILOT_N if pilot else WO016_N_SERIES
+                ct0 = time.time()
+                cell = _wo016_run_cell(path, n_obs, k, n_series)
+                cell["wall_clock_seconds"] = time.time() - ct0
+                cell["pilot"] = bool(pilot)
+                ckpt_name = f"wo016_pilot_{path}_n{n_obs}_k{k}" if pilot else f"wo016_{path}_n{n_obs}_k{k}"
+                _ckpt(out_dir, ckpt_name, cell)
+                cells.append(cell)
+                proj = ""
+                if pilot:
+                    proj = f" projected_full_s={(cell['wall_clock_seconds'] * WO016_N_SERIES / n_series):.1f}"
+                print(f"[wo016{'/pilot' if pilot else ''}/{path}/n{n_obs}/k{k}] "
+                      f"n={n_series} measured={cell['measured']:.4f} "
+                      f"nan={cell['nan_count']} wall={cell['wall_clock_seconds']:.1f}s{proj}")
+
+    end_time = datetime.now(timezone.utc)
+    wall_clock = time.time() - t0
+    end_sha, end_dirty, end_untracked = git_info(repo)
+    if end_sha != start_sha:
+        raise RuntimeError(f"HEAD changed during run: {start_sha} -> {end_sha}; "
+                           "binding integrity broken")
+    if end_dirty != start_fields["dirty"] or end_untracked != start_fields["untracked_files"]:
+        raise RuntimeError("Tree cleanliness changed during run; binding integrity broken")
+
+    if pilot:
+        projection = {
+            f"{c['path']}/n{c['n_obs']}/k{c['multiplier']}":
+                c["wall_clock_seconds"] * WO016_N_SERIES / c["n_series"] for c in cells
+        }
+        summary = {
+            "pilot": True, "cells": cells,
+            "projected_full_wall_seconds_per_cell": projection,
+            "projected_full_wall_seconds_total": sum(projection.values()),
+            "wall_clock_seconds": wall_clock,
+            "binding_status": "UNBOUND" if unbound else "BOUND",
+            "git_sha": start_sha,
+        }
+        return summary, None
+
+    final = dict(start_fields)
+    final.update({
+        "convention": "WO-016 power grid: rejection = corrected_p <= 0.05 through "
+                      "evaluate_mean (n_perm=999) / evaluate_sharpe (N=1), "
+                      "n_boot=99 diagnostic CI not tallied; true effect = k x "
+                      "population MDE at sigma_true=0.01",
+        "registered_predictions": WO016_REGISTERED_PREDICTIONS,
+        "cells": cells,
+        "settings": {
+            "paths": list(WO016_PATHS), "n_obs_grid": list(WO016_N_OBS_GRID),
+            "multipliers": list(WO016_MULTIPLIERS), "n_series_per_cell": WO016_N_SERIES,
+            "sigma": WO016_SIGMA, "alpha": WO016_ALPHA, "n_perm": WO016_N_PERM,
+            "n_boot_diagnostic": WO016_N_BOOT_DIAGNOSTIC, "master_seed": WO016_MASTER,
+            "population_mde_formulas": {
+                "permutation_mean": "mu = k*(z_{1-alpha}+z_0.80)*sigma/sqrt(n)",
+                "dsr_sharpe": "SR = k*(zsum/sqrt(n-1))/sqrt(1 - zsum^2/(2(n-1))), mu = SR*sigma",
+            },
+            "derivation": WO016_DERIVATION,
+        },
+        "start_time_utc": start_time.strftime("%Y%m%dT%H%M%SZ"),
+        "end_time_utc": end_time.strftime("%Y%m%dT%H%M%SZ"),
+        "wall_clock_seconds": wall_clock,
+        "unbound": bool(unbound),
+        "binding_status": "UNBOUND" if unbound else "BOUND",
+        "pilot": False,
+        "hits": sum(1 for c in cells if c["hit"]),
+        "misses": sum(1 for c in cells if not c["hit"]),
+    })
+    ts = end_time.strftime("%Y%m%dT%H%M%SZ")
+    path = os.path.join(out_dir, f"selfvalidation_wo016_{ts}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(final, f, sort_keys=True, indent=2)
+    return final, path
+
+
 def main():
     parser = argparse.ArgumentParser(description="Self-validation v3 runner (hash-bound)")
     parser.add_argument("--unbound", action="store_true",
@@ -638,7 +846,9 @@ def main():
     parser.add_argument("--widening", action="store_true",
                         help="WO-015 widening runner instead of run_validation")
     parser.add_argument("--pilot", action="store_true",
-                        help="WO-015 pilot (20 series/cell, checkpoints only); requires --widening")
+                        help="WO-015/WO-016 pilot (20 series/cell, checkpoints only); requires --widening or --power-grid")
+    parser.add_argument("--power-grid", action="store_true",
+                        help="WO-016 power-grid runner instead of run_validation")
     args = parser.parse_args()
 
     repo = "."
@@ -647,6 +857,25 @@ def main():
         allow_unbound=args.unbound, repo=repo
     )
 
+    if args.power_grid:
+        final, path = run_power_grid_validation(
+            out_dir=args.out_dir, unbound=args.unbound, pilot=args.pilot, repo=repo,
+        )
+        if args.pilot:
+            print(f"pilot projected_full_wall_seconds_total: "
+                  f"{final['projected_full_wall_seconds_total']:.1f}")
+            for kk, vv in final["projected_full_wall_seconds_per_cell"].items():
+                print(f"  {kk}: {vv:.1f}s")
+        else:
+            print(path)
+            print(f"binding_status: {final['binding_status']}")
+            print(f"git_sha: {final['git_sha']}")
+            print(f"dirty: {final['dirty']}")
+            print(f"wall_clock_seconds: {final['wall_clock_seconds']:.1f}")
+            print(f"hits: {final['hits']}/24 misses: {final['misses']}")
+            ok, reason = verify_binding(final, repo)
+            print(f"binding verification: {'PASS' if ok else 'FAIL'} - {reason}")
+        return
     if args.widening:
         final, path = run_widening_validation(
             out_dir=args.out_dir, unbound=args.unbound, pilot=args.pilot, repo=repo,
@@ -666,7 +895,7 @@ def main():
             print(f"binding verification: {'PASS' if ok else 'FAIL'} - {reason}")
         return
     if args.pilot:
-        parser.error("--pilot requires --widening")
+        parser.error("--pilot requires --widening or --power-grid")
 
     final, path = run_validation(
         out_dir=args.out_dir,

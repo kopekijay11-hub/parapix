@@ -13,12 +13,12 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Iterable, Optional
 
-from parapix.evaluate import Results
+from parapix.evaluate import MDE_POWER, Results
 from parapix.prereg import PreReg, content_hash
 from parapix.verdict import verdict
 
 
-PLAIN_VERDICT_VERSION = "1.1.0"
+PLAIN_VERDICT_VERSION = "1.2.0"
 
 # Stable prefix of the sample-V small-N warning emitted by evaluate_sharpe.
 # The INSUFFICIENT_DATA override keys off this prefix so a future wording
@@ -34,6 +34,7 @@ class VerdictState(str, Enum):
     STRONG = "STRONG"
     PROMISING = "PROMISING"
     NO_EVIDENCE = "NO_EVIDENCE"
+    UNDERPOWERED = "UNDERPOWERED"
     INSUFFICIENT_DATA = "INSUFFICIENT_DATA"
 
 
@@ -56,6 +57,7 @@ class _ThresholdTable:
         self.PLAIN_VERDICT_VERSION = PLAIN_VERDICT_VERSION
         self.INSUFFICIENT_N_OBS_MIN = INSUFFICIENT_N_OBS_MIN
         self.STRONG_CORRECTED_P_FACTOR = STRONG_CORRECTED_P_FACTOR
+        self.MDE_POWER = MDE_POWER
         # Back-compat / alternate names for the same constants.
         self.STRONG_BAND_FACTOR = STRONG_CORRECTED_P_FACTOR
         self.STRONG_FACTOR = STRONG_CORRECTED_P_FACTOR
@@ -71,6 +73,7 @@ class _ThresholdTable:
             "PLAIN_VERDICT_VERSION": self.PLAIN_VERDICT_VERSION,
             "INSUFFICIENT_N_OBS_MIN": self.INSUFFICIENT_N_OBS_MIN,
             "STRONG_CORRECTED_P_FACTOR": self.STRONG_CORRECTED_P_FACTOR,
+            "MDE_POWER": self.MDE_POWER,
         }.items()
 
     def to_dict(self):
@@ -78,6 +81,7 @@ class _ThresholdTable:
             "PLAIN_VERDICT_VERSION": self.PLAIN_VERDICT_VERSION,
             "INSUFFICIENT_N_OBS_MIN": self.INSUFFICIENT_N_OBS_MIN,
             "STRONG_CORRECTED_P_FACTOR": self.STRONG_CORRECTED_P_FACTOR,
+            "MDE_POWER": self.MDE_POWER,
         }
 
 
@@ -99,6 +103,18 @@ def _is_sample_v_warning(w: Any) -> bool:
     return isinstance(w, str) and w.startswith(SMALL_N_SAMPLE_V_PREFIX)
 
 
+def _is_underpowered(prereg: PreReg, results: Results) -> bool:
+    # WO-016 D4 sign guard: a nonpositive declared minimum_effect cannot
+    # support an UNDERPOWERED reading; the MDE figure still renders.
+    minimum_effect = prereg.minimum_effect
+    if minimum_effect is None or not (minimum_effect > 0):
+        return False
+    mde = getattr(results, "mde", None)
+    if mde is None or (isinstance(mde, float) and (math.isnan(mde) or math.isinf(mde))):
+        return False
+    return mde > minimum_effect
+
+
 def _state_from(prereg: PreReg, results: Results) -> VerdictState:
     # INSUFFICIENT_DATA overrides everything on thin data.
     n_obs = getattr(results, "n_obs", None)
@@ -111,7 +127,9 @@ def _state_from(prereg: PreReg, results: Results) -> VerdictState:
     alpha = prereg.alpha
     corrected_p = getattr(results, "corrected_p", None)
     if corrected_p is None or (isinstance(corrected_p, float) and math.isnan(corrected_p)):
-        # Treat missing/non-finite corrected_p as no evidence.
+        # Treat missing/non-finite corrected_p as a non-rejection.
+        if _is_underpowered(prereg, results):
+            return VerdictState.UNDERPOWERED
         return VerdictState.NO_EVIDENCE
     if corrected_p <= STRONG_CORRECTED_P_FACTOR * alpha:
         search_space = getattr(prereg, "search_space", "")
@@ -120,6 +138,8 @@ def _state_from(prereg: PreReg, results: Results) -> VerdictState:
         return VerdictState.STRONG
     if corrected_p <= alpha:
         return VerdictState.PROMISING
+    if _is_underpowered(prereg, results):
+        return VerdictState.UNDERPOWERED
     return VerdictState.NO_EVIDENCE
 
 
@@ -137,6 +157,7 @@ def _detail_lines(results: Results) -> list[str]:
         ("ci_level", getattr(results, "ci_level", None)),
         ("n_obs", getattr(results, "n_obs", None)),
         ("corrected_p", getattr(results, "corrected_p", None)),
+        ("mde", getattr(results, "mde", None)),
         ("p_method", getattr(results, "p_method", None)),
         ("p_raw", getattr(results, "p_raw", None)),
         ("sr_raw", getattr(results, "sr_raw", None)),
@@ -183,6 +204,12 @@ def _build_report(prereg: PreReg, results: Results, prior_results: Optional[Iter
     declared = isinstance(search_space, str) and bool(search_space.strip())
     if would_be_strong and not declared:
         reasons = reasons + ["search_space not declared — state capped at PROMISING (declared N may understate the real search)"]
+    if state is VerdictState.UNDERPOWERED:
+        reasons = reasons + [
+            f"mde {getattr(results, 'mde', None)} exceeds the declared minimum_effect {prereg.minimum_effect} — "
+            "at this n_obs and observed volatility, effects of the declared size were not detectable "
+            "at power 0.80; the non-rejection is uninformative about effects of that size"
+        ]
     prereg_hash = v.get("prereg_hash", results.prereg_hash)
     git_sha = v.get("git_sha", prereg.code_version.get("git_sha"))
     warnings = list(v.get("warnings", []))
@@ -210,6 +237,8 @@ def _build_report(prereg: PreReg, results: Results, prior_results: Optional[Iter
     lines.append(f"- STRONG: corrected_p <= {STRONG_CORRECTED_P_FACTOR} * alpha")
     lines.append(f"- PROMISING: {STRONG_CORRECTED_P_FACTOR} * alpha < corrected_p <= alpha")
     lines.append(f"- NO_EVIDENCE: corrected_p > alpha")
+    lines.append(f"- MDE_POWER = {MDE_POWER} (minimum detectable effect at power 0.80; mean path at alpha/n_candidates_tried, Sharpe path at alpha, on the estimate scale, conditional on observed volatility)")
+    lines.append("- UNDERPOWERED: corrected_p > alpha and mde > prereg.minimum_effect and prereg.minimum_effect > 0")
     lines.append("- INSUFFICIENT_DATA also if sample-V small-N warning present")
     lines.append("")
     lines.append("## Reasons")

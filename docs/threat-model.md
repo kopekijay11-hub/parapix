@@ -24,9 +24,31 @@ The pre-registration mechanism in Parapix provides **binding** between a `PreReg
 
 ## Future hardening (not built)
 
-- **External timestamping**: Anchoring the pre-registration hash to a public transparency log (e.g., RFC 3161 timestamp, blockchain anchor, or Sigstore) would make backdating detectable. This is explicitly **not** implemented in v0.x; the current design assumes a trusted committer or external process for timestamping.
+- **External timestamping**: Anchoring the pre-registration hash externally (public git commit, OpenTimestamps, or an RFC 3161 timestamp authority) would make backdating detectable. This is explicitly **not** implemented in v0.x — see "External timestamping" below for what each route proves and does not prove. The current design assumes a trusted committer or external process for timestamping.
 
 - **Parameter validation**: Cross-referencing `n_candidates_tried`/`n_trials` against experiment logs or a trial registry would close the self-reporting gap. Out of scope for the core library.
+
+## External timestamping of a preregistration (guidance; not built)
+
+The library implements none of this: zero code, zero new dependencies. These are external routes for anchoring a preregistration hash in time, for users who need ordering evidence stronger than local git dates. Timestamp the `content_hash(prereg)` hex value (or the SHA-256 of the prereg JSON), taken **before** seeing results. Any route below proves only that this exact hash existed by an attested time. None of them proves that the self-reported `n_candidates_tried`/`n_trials` are honest, or that the preregistration was not constructed after the fact from an already-seen outcome — those gaps (items 2 and 3 above) are untouched by timestamping.
+
+### Route A: public git commit
+
+Commit the preregistration (or a file containing its hash) and push it to a public host before running anything. What it proves: the hash existed by the push, as attested by the host's receipt record outside your committer dates. What it does not prove: author/committer dates inside the commit object (user-controlled), authorship beyond control of the account or signing key, or anything if the host is self-operated or colludes. SSH/GPG signing binds a key to the commit; it is not a clock. Retain the host URL/commit reference alongside the prereg JSON.
+
+### Route B: OpenTimestamps
+
+Submit the hash to an OpenTimestamps calendar; once anchored, the `.ots` proof binds the hash to a public ledger block time, verifiable offline. What it proves: existence by the block time. What it does not prove: anything before anchoring completes, or parameter honesty. Retain the `.ots` proof file alongside the prereg JSON; without it the anchor is unverifiable.
+
+### Route C: RFC 3161 timestamp authority
+
+Send the hash as the message imprint to a timestamp authority (TSA) and receive a signed token carrying its asserted time and certificate chain. What it proves: a TSA attested the hash at that time. What it does not prove: the correctness of that TSA's clock or keys — trust is concentrated in one authority and its certificate chain. Retain the token alongside the prereg JSON.
+
+| Route | Proves existence by | Trust assumption | Retention |
+|-------|---------------------|------------------|-----------|
+| Public git commit | Host push/receipt time | Public host acts as recorder | Host reference/commit |
+| OpenTimestamps | Ledger block time (after anchoring) | Calendar operator, then the ledger | `.ots` proof file |
+| RFC 3161 TSA | TSA-asserted signed time | Single TSA, its clock and keys | Signed token |
 
 ## Summary
 
