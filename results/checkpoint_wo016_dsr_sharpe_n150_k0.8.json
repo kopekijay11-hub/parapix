@@ -1,0 +1,29 @@
+{
+  "alpha": 0.05,
+  "diagnostic_ci_not_tallied": true,
+  "hit": true,
+  "hits": 1265,
+  "master_seed": 20261216,
+  "mc_se_at_measured": 0.010780624981883008,
+  "measured": 0.6325,
+  "multiplier": 0.8,
+  "n_boot_diagnostic": 99,
+  "n_obs": 150,
+  "n_perm": null,
+  "n_series": 2000,
+  "namespace_seed": 20371216,
+  "nan_count": 0,
+  "path": "dsr_sharpe",
+  "pilot": false,
+  "registered_band": [
+    0.557,
+    0.713
+  ],
+  "registered_point": 0.6347,
+  "rejection": "corrected_p <= alpha through the real evaluate path",
+  "seeding": "SeedSequence(master+100000*path_idx+10000*n_idx+1000*k_idx).spawn(n_series); data seed=generate_state, aux seed=child.spawn(1)",
+  "sigma": 0.01,
+  "true_mu": 0.001646771847215722,
+  "true_sharpe": 0.1646771847215722,
+  "wall_clock_seconds": 113.60046815872192
+}

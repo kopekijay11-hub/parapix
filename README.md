@@ -204,6 +204,23 @@ All nine measured values fall inside their registered bands — no misses. Claim
 - **Sharpe CI under t4 (UNINFORMED row):** "No point prediction was registered for t4 Sharpe CI coverage (UNINFORMED, band [0.80, 0.96]); the measured value 0.9465 at nominal 0.95 stands on its own and falls inside the honesty band. It is not a calibration claim beyond this measurement at n_obs=1000."
 - **Sharpe CI under vol_cluster, undercovering (hit):** "Sharpe CI coverage under vol_cluster measured 0.8915 at nominal 0.95 — registered band [0.82, 0.93]: **undercovers**, below even the AR(1) 0.92–0.93 range. Block-bootstrap Sharpe intervals are not calibrated under volatility clustering at n_obs=1000; this is now a measured limitation, not an assumption."
 
+## WO-016 Phase B: MDE power-grid validation
+
+The minimum detectable effect (MDE) stamped on `Results.mde` claims: at a true effect equal to the population MDE (normal approximation at the observed scale), the test (`corrected_p <= alpha` through the real evaluate path) rejects with probability 0.80. This was validated before any run against predictions registered in Phase A (embedded verbatim in the bound artifact). Settings (bound artifact `results/selfvalidation_wo016_20261216T030132Z.json`, git_sha `7439a11`, dirty=false, BOUND, wall 4341.1s): both paths (permutation mean, DSR Sharpe at N=1) × n_obs {100, 150, 250, 1000} × effect multiplier k {0.8, 1.0, 1.25} of population MDE, n_series=2000/cell, sigma=0.01, alpha=0.05, master_seed=20261216, n_perm=999, n_boot=99 diagnostic (CI not tallied); nan_count=0 in every cell. Predicted power: 0.6347 at k=0.8, 0.8000 at k=1.0, 0.9283 at k=1.25.
+
+| Path | n_obs | k=0.8 measured (MCSE) | k=1.0 measured (MCSE) | k=1.25 measured (MCSE) |
+|------|-------|-----------------------|-----------------------|------------------------|
+| permutation mean | 100 | 0.6200 (0.01085) HIT | 0.7970 (0.00899) HIT | 0.9305 (0.00569) HIT |
+| permutation mean | 150 | 0.6200 (0.01085) HIT | 0.8110 (0.00875) HIT | 0.9340 (0.00555) HIT |
+| permutation mean | 250 | 0.6205 (0.01085) HIT | 0.8015 (0.00892) HIT | 0.9210 (0.00603) HIT |
+| permutation mean | 1000 | 0.6290 (0.01080) HIT | 0.7895 (0.00912) HIT | 0.9215 (0.00601) HIT |
+| DSR Sharpe | 100 | 0.6505 (0.01066) HIT | 0.8045 (0.00887) HIT | 0.9340 (0.00555) HIT |
+| DSR Sharpe | 150 | 0.6325 (0.01078) HIT | 0.8155 (0.00867) HIT | 0.9280 (0.00578) HIT |
+| DSR Sharpe | 250 | 0.6330 (0.01078) HIT | 0.8075 (0.00882) HIT | 0.9295 (0.00572) HIT |
+| DSR Sharpe | 1000 | 0.6395 (0.01074) HIT | 0.8150 (0.00868) HIT | 0.9260 (0.00585) HIT |
+
+All 24 measured values fall inside their registered bands — no misses. Band definitions and per-cell details are in the bound artifact (`registered_predictions`, `cells`).
+
 ## Reading the verdict (plain-language layer)
 
 Parapix also ships a presentation-only layer (`parapix.plain`) that maps a
