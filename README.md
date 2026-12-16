@@ -1,4 +1,14 @@
-Parapix v0.2.0 — a toolkit for testing the statistical significance of trading strategy returns. It provides block-bootstrap confidence intervals for mean and Sharpe ratio (with iid and dependent data), a permutation test for the null of zero skill, and the Deflated Sharpe Ratio (DSR) for multiple-testing correction.
+Parapix v0.4.0 — a toolkit for testing the statistical significance of trading strategy returns. It provides block-bootstrap confidence intervals for mean and Sharpe ratio (with iid and dependent data), a permutation test for the null of zero skill, and the Deflated Sharpe Ratio (DSR) for multiple-testing correction.
+
+[![PyPI version](https://img.shields.io/pypi/v/parapix.svg)](https://pypi.org/project/parapix/)
+
+## Install
+
+```
+pip install parapix
+```
+
+Requires Python >= 3.12.
 
 ## v0.1 validation bars
 
