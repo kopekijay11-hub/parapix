@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3 — 2026-12-16
+
+### Changed
+- **Docs correction (WO-023)**: skew-direction note in the WO-021 README summary (the registered permutation predictions had the wrong sign; a post-run first-order Edgeworth calculation for the self-normalized mean (Johnson 1978) gives ~0.047 positive / ~0.054 negative at n=1000, consistent with the 0.0460 / 0.0553 measurements; the HIT/MISS record stands as registered; Sharpe CI figures are reported as measurements against a 14-point-wide UNINFORMED band, while the DSR within-band claim stands on its INFORMED bands), the permutation-test robustness sentence (skew breaks the symmetry assumption), and an MDE-scope sentence (accuracy of the stamped, sample-based MDE and of UNDERPOWERED assignment was not measured). No code behavior change; artifact and registered record untouched.
+
 ## 0.4.2 — 2026-12-16
 
 ### Added
