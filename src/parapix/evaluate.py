@@ -13,7 +13,7 @@ from scipy.stats import chi2, norm
 try:
     from parapix import __version__ as _PKG_VERSION
 except Exception:  # pragma: no cover
-    _PKG_VERSION = "0.4.0"
+    _PKG_VERSION = "0.4.1"
 
 
 
@@ -126,7 +126,7 @@ def _autocorrelation_warning(x):
     if math.isfinite(p) and p < LJUNG_BOX_WARN_P:
         return (
             f"autocorrelation warning: Ljung-Box Q(m={m})={q:.1f}, "
-            f"p={p:.4f} < 0.01 — returns show serial dependence; "
+            f"p={p:.4f} < 0.01 — returns show dependence inconsistent with the calibrated null; "
             "permutation FPR and CI coverage degrade under sign dependence "
             "(measured: AR(1) phi=0.3 permutation FPR 0.111 vs 0.05 nominal; "
             "vol-cluster Sharpe CI coverage 0.8915 vs 0.95 nominal)",

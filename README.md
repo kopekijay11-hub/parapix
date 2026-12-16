@@ -51,6 +51,8 @@ Parapix tests statistical significance, not backtest correctness; it cannot dete
 - Timing permutation (circular shift of signal vs returns)
 - Block sign-flip / wild bootstrap
 - Walk-forward splitter (cut for v0.1)
+- The autocorrelation warning can also fire on volatility-clustered returns with no serial correlation; it flags dependence the tests were not calibrated under, not proof of autocorrelation.
+- Absence of the autocorrelation warning does not rule out clustering problems: Sharpe CI coverage under volatility clustering measured 0.8915 at nominal 0.95 (WO-015 bound artifact `results/selfvalidation_wo015_20261216T002646Z.json`).
 
 ## Deflated Sharpe Ratio (WO-003)
 
@@ -259,6 +261,10 @@ changes any statistic, test, seed, or Results field and never enters a hash.
 - State and PASS/FAIL can disagree: "State is a plain-language reading of
   evidence strength; PASS/FAIL is the prereg-gated conjunction, and the two
   can disagree."
+- `STRONG` rests on the honesty of the `search_space` declaration: the cap
+  checks only that a declaration exists (`search_space="x"` passes), and no
+  library can verify it — an understated or dishonest declaration reads as
+  `STRONG`.
 
 Usage:
 

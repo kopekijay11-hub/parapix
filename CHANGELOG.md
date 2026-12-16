@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.1 — 2026-12-15
+
+### Changed
+- **PyPI description**: added `readme = "README.md"` to `[project]` in `pyproject.toml` so the long description embeds on the PyPI project page (0.4.0 shipped with an empty description).
+- **Autocorrelation warning wording**: softened "returns show serial dependence" to "returns show dependence inconsistent with the calibrated null" in `src/parapix/evaluate.py` — the warning flags dependence the tests were not calibrated under, not proof of autocorrelation. Stable prefix "autocorrelation warning" and both measured figures (AR(1) permutation FPR 0.111; vol-cluster Sharpe CI coverage 0.8915) unchanged.
+- **README limitations**: two honesty sentences — the warning can fire on volatility-clustered returns with no serial correlation, and absence of the warning does not rule out clustering problems (Sharpe CI coverage under vol clustering 0.8915 at nominal 0.95).
+- **README plain verdict**: `STRONG` rests on the honesty of the `search_space` declaration; the cap checks only that a declaration exists, and no library can verify it.
+
+### Fixed
+- Version bump 0.4.0 → 0.4.1 (`pyproject.toml`, `src/parapix/__init__.py`, `src/parapix/evaluate.py` fallback). `PLAIN_VERDICT_VERSION` unchanged (`1.2.0`); plain-language layer untouched; pinned math files unchanged.
+
 ## 0.4.0 — 2026-12-15
 
 ### Added
