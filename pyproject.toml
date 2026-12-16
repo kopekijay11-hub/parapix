@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "parapix"
-version = "0.4.1"
+version = "0.4.2"
 description = "Is this strategy's edge real, or is it noise?"
 readme = "README.md"
 requires-python = ">=3.12"

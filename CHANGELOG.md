@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2 — 2026-12-16
 
 ### Added
 - **WO-021 skewed-null validation (additive `--skew` mode of `src/parapix/selfvalidate.py`)**: standardized-lognormal null arms at `gamma1 = +1.0` (`skew_pos`) and `-1.0` (`skew_neg`, exact mirror), `sigma` marginal, native raw kurtosis ~4.85 bundled (claim bounded as skew-dominant; WO-015 t5 raw kurtosis 9 is the calibrated control). Six cells at n_obs=1000, master_seed 20261216: one-sided permutation FPR (n_series=4000/arm), DSR at N=1 via direct dsr.py (n_series=20000/arm), Sharpe CI coverage at true SR 0.2 (n_series=2000/arm). Bound artifact `results/selfvalidation_wo021_20261216T092531Z.json` (git_sha `ef82fc4`, dirty=false, BOUND): measured permutation 0.0460/0.0553, DSR 0.0488/0.0498, Sharpe CI 0.9480/0.9420 for skew_pos/skew_neg; **5/6 cells inside their registered bands, 1 miss stated as a miss** (skew_neg permutation 0.0553 vs band [0.034, 0.054] — the mirror did not deflate as the Edgeworth direction predicted). Generator unit tests in `tests/test_skew_validation.py`. Pinned math files (`sim.py`, `dsr.py`, `bootstrap.py`, `permtest.py`) unchanged. No version bump, no tag, no publish.

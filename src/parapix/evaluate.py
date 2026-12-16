@@ -13,7 +13,7 @@ from scipy.stats import chi2, norm
 try:
     from parapix import __version__ as _PKG_VERSION
 except Exception:  # pragma: no cover
-    _PKG_VERSION = "0.4.1"
+    _PKG_VERSION = "0.4.2"
 
 
 
