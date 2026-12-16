@@ -830,6 +830,329 @@ def run_power_grid_validation(out_dir=RESULTS_DIR, unbound=False, pilot=False, r
     return final, path
 
 
+# ---------------------------------------------------------------------------
+# WO-021 skewed-null validation (Phase A graded PASS WITH BINDING CORRECTIONS)
+# Additive only: run_validation / WO-015 widening / WO-016 power grid above
+# are untouched. sim.py is untouched (content SHA-256 pinned by Puck from a
+# fresh clone); the skewed generator lives here, in additive mode, per the
+# WO-015 precedent.
+#
+# Design: standardized lognormal null. Draw Y ~ LogNormal(0, s), then
+# X = sigma * (Y - E[Y]) / SD[Y]. E[X] = 0 and SD[X] = sigma exactly
+# (up to floating point) for every draw. Skewness gamma1 and raw kurtosis
+# are set by s; gamma1 = +/-1.0 arms (mirror: -X), native raw kurtosis
+# ~4.85 bundled (skew and kurtosis travel together; claim bounded as
+# skew-dominant, with WO-015 t5 excess-kurtosis-6 / raw-9 as the kurtosis
+# control which was DSR-calibrated at 0.0502).
+# ---------------------------------------------------------------------------
+
+WO021_MASTER = 20261216
+WO021_N_OBS = 1000
+WO021_SIGMA = 0.01
+WO021_ALPHA = 0.05
+WO021_ARMS = ("skew_pos", "skew_neg")  # +1.0 / -1.0 mirror
+WO021_PATHS = ("permutation", "dsr", "sharpe_ci")
+WO021_COUNTS = {"permutation": 4000, "dsr": 20000, "sharpe_ci": 2000}
+WO021_PILOT_N = 20
+WO021_N_PERM = 999
+WO021_N_BOOT_DIAGNOSTIC = 99   # perm/DSR arms: CI not under test there
+WO021_N_BOOT_CI = 999          # Sharpe CI arm: the point under test
+WO021_CI_MU = 0.002            # planted edge: mu = 0.2 * sigma -> true SR 0.2
+WO021_CI_TRUE_SHARPE = WO021_CI_MU / WO021_SIGMA
+WO021_GAMMA1 = 1.0
+
+
+def _lognormal_s_for_skew(gamma1):
+    """Invert (exp(s^2)+2)*sqrt(exp(s^2)-1) = gamma1 for s > 0 by bisection."""
+    lo, hi = 1e-9, 8.0
+    for _ in range(300):
+        mid = 0.5 * (lo + hi)
+        u = math.exp(mid * mid)
+        g = (u + 2.0) * math.sqrt(u - 1.0)
+        if g < abs(gamma1):
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def skew_lognormal(n, seed, sigma, gamma1):
+    """Zero-mean skewed null, sigma = marginal sd per period.
+
+    Y ~ LogNormal(0, s) chosen so skew(Y) = |gamma1|; X = sigma*(Y-E[Y])/SD[Y].
+    E[X] = 0 and SD[X] = sigma exactly (up to floating point). Negative gamma1
+    returns the exact mirror (-X) of the positive draw for the same seed.
+    """
+    s = _lognormal_s_for_skew(gamma1)
+    u = math.exp(s * s)
+    mean_y = math.exp(0.5 * s * s)          # mu_log = 0
+    var_y = (u - 1.0) * u                   # (exp(s^2)-1)*exp(2*mu_log+s^2)
+    sd_y = math.sqrt(var_y)
+    rng = np.random.default_rng(seed)
+    y = rng.lognormal(mean=0.0, sigma=s, size=n)
+    x = sigma * (y - mean_y) / sd_y
+    if gamma1 < 0:
+        x = -x
+    return x
+
+
+def _skew21_arm_settings(arm):
+    if arm == "skew_pos":
+        return {"generator": "skew_lognormal", "gamma1": +WO021_GAMMA1,
+                "sigma_basis": "marginal_sd", "label": "trend / long-option-like (positive skew)"}
+    if arm == "skew_neg":
+        return {"generator": "skew_lognormal", "gamma1": -WO021_GAMMA1,
+                "sigma_basis": "marginal_sd", "label": "short-vol / crash-risk-like (negative skew)"}
+    raise ValueError(f"unknown WO-021 arm: {arm}")
+
+
+def _skew21_generator(arm, n, seed, sigma):
+    if arm == "skew_pos":
+        return skew_lognormal(n, seed, sigma, +WO021_GAMMA1)
+    if arm == "skew_neg":
+        return skew_lognormal(n, seed, sigma, -WO021_GAMMA1)
+    raise ValueError(f"unknown WO-021 arm: {arm}")
+
+
+def _skew21_prereg(metric, aux_seed):
+    return PreReg(
+        run_id="wo021", created_utc="2026-01-01T00:00:00Z", hypothesis="h",
+        metric=metric, minimum_effect=0.0, alpha=WO021_ALPHA,
+        n_candidates_tried=1, n_trials=1,
+        seeds={"data": int(aux_seed), "permutation": int(aux_seed),
+               "split": int(aux_seed)},
+        split_scheme="x", bars={"ci_level": 0.95},
+        code_version={"git_sha": "a", "dirty": False},
+    )
+
+
+def _skew21_dsr_direct(r):
+    """DSR at N=1 via dsr.py directly (WO-015 amendment pattern): sharpe_stats,
+    SR0 = 0 at N=1, null-theoretical trial_sr_std = sqrt(1/(n-1)), dsr().
+    Equivalent to evaluate_sharpe(...).dsr at N=1; diagnostic CI not tallied."""
+    stats = sharpe_stats(r)
+    n_obs = stats["n_obs"]
+    trial_sr_std = math.sqrt(1.0 / (n_obs - 1)) if n_obs > 1 else 0.0
+    return dsr(stats["sr"], n_obs, stats["skew"], stats["kurtosis"], 1, trial_sr_std)
+
+
+# One-sided permutation test (permtest.py): p = (1+#{perm_mean >= obs})/(n_perm+1),
+# rejection iff p <= alpha. Permutation null is symmetric; under population skew
+# gamma1 the sample-mean law has standardized skew gamma1/sqrt(n) ~ 0.0316, so the
+# symmetric permutation null mis-calibrates the one-sided tail:
+#   skew_pos (positive skew): observed mean tends right -> p small -> FPR above 0.05
+#   skew_neg (mirror):        observed mean tends left  -> p large -> FPR below 0.05
+# Edgeworth first-order size distortion O(gamma1/(6*sqrt(n))) ~ 0.005; band
+# half-width ~ 3*MCSE (n_series=4000, MCSE ~ 0.0034 at p~0.05); full width 0.020
+# < distortion scale gamma1/sqrt(n) ~ 0.032 -> falsifiable at the distortion scale.
+# Refute iff measured outside the registered band.
+WO021_REGISTERED_PREDICTIONS = [
+    {"arm": "skew_pos", "path": "permutation", "nominal": 0.05, "point": 0.056,
+     "band_low": 0.046, "band_high": 0.066, "label": "INFORMED",
+     "derivation": "One-sided sign-flip p=(1+#{perm_mean>=obs})/(n_perm+1); the "
+                   "permutation null is symmetric while the skewed sample-mean law "
+                   "has standardized skew gamma1/sqrt(n) ~ 0.0316 (gamma1=+1, n=1000). "
+                   "Edgeworth first-order distortion O(gamma1/(6*sqrt(n))) ~ 0.005: "
+                   "positive skew puts the observed mean in the right tail of the "
+                   "symmetric permutation null, so p is systematically small and the "
+                   "one-sided rejection rate lands above 0.05. Band = point 0.056 "
+                   "+- ~3*MCSE (MCSE ~ 0.0034 at n_series=4000, p~0.05); width 0.020 "
+                   "< distortion scale 0.032, so an Edgeworth-order distortion is "
+                   "detectable. Label: trend / long-option-like."},
+    {"arm": "skew_neg", "path": "permutation", "nominal": 0.05, "point": 0.044,
+     "band_low": 0.034, "band_high": 0.054, "label": "INFORMED",
+     "derivation": "Mirror of skew_pos: negative skew puts the observed mean in the "
+                   "left tail, p systematically large, one-sided rejection rate below "
+                   "0.05. Same band arithmetic (width 0.020 < 0.032). Label: "
+                   "short-vol / crash-risk-like."},
+    {"arm": "skew_pos", "path": "dsr", "nominal": 0.05, "point": 0.050,
+     "band_low": 0.040, "band_high": 0.060, "label": "INFORMED",
+     "derivation": "DSR at N=1 (SR0 = 0): DSR > 0.95 is a one-sided z > 1.645 test, "
+                   "calibrated ~0.05 at the null. At SR~0 the gamma1*sr and "
+                   "((gamma4-1)/4)*sr^2 denominator terms are O(1/sqrt(n)) and O(1/n) "
+                   "-> inert; WO-015 t5 (excess kurtosis 6, raw 9) DSR measured 0.0502 "
+                   "shows kurtosis alone does not drive distortion. The skew arms "
+                   "bundle native raw kurtosis ~4.85 (milder than t5's 9), so DSR is "
+                   "expected to stay calibrated; any residual distortion is bounded as "
+                   "skew-dominant, not kurtosis-driven."},
+    {"arm": "skew_neg", "path": "dsr", "nominal": 0.05, "point": 0.050,
+     "band_low": 0.040, "band_high": 0.060, "label": "INFORMED",
+     "derivation": "Same as skew_pos DSR; the mirror flips the sign of sample skew "
+                   "but the psr denominator depends on gamma1*sr with sr~O(1/sqrt(n)) "
+                   "near the null, so the leading term is sign-symmetric and tiny."},
+    {"arm": "skew_pos", "path": "sharpe_ci", "nominal": 0.95, "point": None,
+     "band_low": 0.82, "band_high": 0.96, "label": "UNINFORMED",
+     "derivation": "Planted edge mu = 0.2*sigma on the skewed base -> true SR = 0.2; "
+                   "coverage of ci_raw at true SR via the percentile-ratio interval. "
+                   "The direction of finite-sample miscoverage under skew (block "
+                   "bootstrap x skewed ratio statistic) is not pinned from first "
+                   "principles, so no point prediction; band mirrors WO-015 vol_cluster "
+                   "[0.82, 0.93] widened by 0.03 for honesty. Refute iff outside "
+                   "[0.82, 0.96]."},
+    {"arm": "skew_neg", "path": "sharpe_ci", "nominal": 0.95, "point": None,
+     "band_low": 0.82, "band_high": 0.96, "label": "UNINFORMED",
+     "derivation": "Same as skew_pos Sharpe CI; mirror arm tests two-sidedness of the "
+                   "same statement."},
+]
+
+
+def _skew21_run_cell(arm, path, n_series, n_perm=WO021_N_PERM,
+                     n_boot=WO021_N_BOOT_DIAGNOSTIC):
+    """Run one WO-021 cell; returns the result dict (no checkpoint I/O)."""
+    arm_idx = WO021_ARMS.index(arm)
+    path_idx = WO021_PATHS.index(path)
+    namespace_seed = WO021_MASTER + 1000 * path_idx + 100 * arm_idx
+    children = np.random.SeedSequence(namespace_seed).spawn(n_series)
+    hits = 0
+    nan_count = 0
+    for child in children:
+        data_seed = int(child.generate_state(1)[0])
+        aux_seed = int(child.spawn(1)[0].generate_state(1)[0])
+        if path == "permutation":
+            r = _skew21_generator(arm, WO021_N_OBS, data_seed, WO021_SIGMA)
+            res = evaluate_mean(r, _skew21_prereg("mean", aux_seed), n_perm, n_boot)
+            if math.isnan(res.corrected_p):
+                nan_count += 1
+            elif res.corrected_p <= WO021_ALPHA:
+                hits += 1
+        elif path == "dsr":
+            # Amendment 2026-12-15 pattern: direct dsr.py computation at N=1,
+            # diagnostic bootstrap CI not tallied.
+            r = _skew21_generator(arm, WO021_N_OBS, data_seed, WO021_SIGMA)
+            d = _skew21_dsr_direct(r)
+            if d is None or math.isnan(d):
+                nan_count += 1
+            elif d > 0.95:
+                hits += 1
+        elif path == "sharpe_ci":
+            r = _skew21_generator(arm, WO021_N_OBS, data_seed, WO021_SIGMA) + WO021_CI_MU
+            res = evaluate_sharpe(r, _skew21_prereg("sharpe", aux_seed),
+                                  trial_sharpes=None, n_boot=n_boot)
+            if (res.ci_raw_low is None or res.ci_raw_high is None
+                    or math.isnan(res.ci_raw_low) or math.isnan(res.ci_raw_high)):
+                nan_count += 1
+            elif res.ci_raw_low <= WO021_CI_TRUE_SHARPE <= res.ci_raw_high:
+                hits += 1
+        else:
+            raise ValueError(f"unknown WO-021 path: {path}")
+    measured = hits / n_series
+    return {
+        "arm": arm,
+        "path": path,
+        "measured": measured,
+        "hits": hits,
+        "nan_count": nan_count,
+        "n_series": n_series,
+        "n_obs": WO021_N_OBS,
+        "sigma": WO021_SIGMA,
+        "alpha": WO021_ALPHA,
+        "n_perm": n_perm if path == "permutation" else None,
+        "n_boot": n_boot,
+        "master_seed": WO021_MASTER,
+        "namespace_seed": namespace_seed,
+        "seeding": "SeedSequence(master+1000*path_idx+100*arm_idx).spawn(n_series); "
+                   "data seed=generate_state, aux seed=child.spawn(1)",
+        "mc_se_at_measured": math.sqrt(measured * (1.0 - measured) / n_series),
+        "arm_settings": _skew21_arm_settings(arm),
+        "true_sharpe_ci_arm": (WO021_CI_TRUE_SHARPE) if path == "sharpe_ci" else None,
+        "dsr_path": "direct dsr.py at N=1, null-theoretical trial_sr_std=1/sqrt(n-1)"
+                    if path == "dsr" else None,
+    }
+
+
+def run_skew_validation(out_dir=RESULTS_DIR, unbound=False, pilot=False, repo="."):
+    """WO-021 skewed-null runner. Pilot: 20 series/cell, checkpoints only,
+    returns (summary_dict, None). Full: bound artifact + 6 checkpoints."""
+    start_time = datetime.now(timezone.utc)
+    t0 = time.time()
+    os.makedirs(out_dir, exist_ok=True)
+    start_fields = binding_fields(repo)
+    start_sha = start_fields["git_sha"]
+
+    cells = []
+    for arm in WO021_ARMS:
+        for path in WO021_PATHS:
+            n_series = WO021_PILOT_N if pilot else WO021_COUNTS[path]
+            n_boot = WO021_N_BOOT_CI if path == "sharpe_ci" else WO021_N_BOOT_DIAGNOSTIC
+            ct0 = time.time()
+            cell = _skew21_run_cell(arm, path, n_series, n_perm=WO021_N_PERM,
+                                    n_boot=n_boot)
+            cell["wall_clock_seconds"] = time.time() - ct0
+            cell["pilot"] = bool(pilot)
+            ckpt_name = f"wo021_pilot_{arm}_{path}" if pilot else f"wo021_{arm}_{path}"
+            _ckpt(out_dir, ckpt_name, cell)
+            cells.append(cell)
+            proj = ""
+            if pilot:
+                proj = (f" projected_full_s="
+                        f"{cell['wall_clock_seconds'] * WO021_COUNTS[path] / n_series:.1f}")
+            print(f"[wo021{'/pilot' if pilot else ''}/{arm}/{path}] "
+                  f"n={n_series} measured={cell['measured']:.4f} "
+                  f"nan={cell['nan_count']} wall={cell['wall_clock_seconds']:.1f}s{proj}")
+
+    end_time = datetime.now(timezone.utc)
+    wall_clock = time.time() - t0
+    end_sha, end_dirty, end_untracked = git_info(repo)
+    if end_sha != start_sha:
+        raise RuntimeError(f"HEAD changed during run: {start_sha} -> {end_sha}; "
+                           "binding integrity broken")
+    if end_dirty != start_fields["dirty"] or end_untracked != start_fields["untracked_files"]:
+        raise RuntimeError("Tree cleanliness changed during run; binding integrity broken")
+
+    if pilot:
+        projection = {
+            f"{c['arm']}/{c['path']}":
+                c["wall_clock_seconds"] * WO021_COUNTS[c["path"]] / c["n_series"]
+            for c in cells
+        }
+        summary = {
+            "pilot": True, "cells": cells,
+            "projected_full_wall_seconds_per_cell": projection,
+            "projected_full_wall_seconds_total": sum(projection.values()),
+            "wall_clock_seconds": wall_clock,
+            "binding_status": "UNBOUND" if unbound else "BOUND",
+            "git_sha": start_sha,
+        }
+        return summary, None
+
+    final = dict(start_fields)
+    final.update({
+        "convention": "WO-021 skew validation: one-sided permutation corrected_p<=0.05; "
+                      "DSR>0.95 at N=1 via dsr.py directly (null-theoretical); "
+                      "Sharpe CI coverage of ci_raw at true SR=0.2 (mu=0.2*sigma planted)",
+        "registered_predictions": WO021_REGISTERED_PREDICTIONS,
+        "cells": cells,
+        "settings": {
+            "arms": list(WO021_ARMS),
+            "paths": list(WO021_PATHS),
+            "counts_per_arm": dict(WO021_COUNTS),
+            "pilot_n": WO021_PILOT_N,
+            "n_obs": WO021_N_OBS,
+            "sigma": WO021_SIGMA,
+            "alpha": WO021_ALPHA,
+            "n_perm": WO021_N_PERM,
+            "n_boot_diagnostic": WO021_N_BOOT_DIAGNOSTIC,
+            "n_boot_ci": WO021_N_BOOT_CI,
+            "master_seed": WO021_MASTER,
+            "ci_mu": WO021_CI_MU,
+            "ci_true_sharpe": WO021_CI_TRUE_SHARPE,
+            "gamma1": WO021_GAMMA1,
+            "dsr_path": "direct dsr.py at N=1, null-theoretical trial_sr_std=1/sqrt(n-1)",
+        },
+        "start_time_utc": start_time.strftime("%Y%m%dT%H%M%SZ"),
+        "end_time_utc": end_time.strftime("%Y%m%dT%H%M%SZ"),
+        "wall_clock_seconds": wall_clock,
+        "unbound": bool(unbound),
+        "binding_status": "UNBOUND" if unbound else "BOUND",
+        "pilot": False,
+    })
+    ts = end_time.strftime("%Y%m%dT%H%M%SZ")
+    path = os.path.join(out_dir, f"selfvalidation_wo021_{ts}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(final, f, sort_keys=True, indent=2)
+    return final, path
+
+
 def main():
     parser = argparse.ArgumentParser(description="Self-validation v3 runner (hash-bound)")
     parser.add_argument("--unbound", action="store_true",
@@ -845,8 +1168,10 @@ def main():
     parser.add_argument("--alpha", type=float, default=0.05)
     parser.add_argument("--widening", action="store_true",
                         help="WO-015 widening runner instead of run_validation")
+    parser.add_argument("--skew", action="store_true",
+                        help="WO-021 skewed-null runner instead of run_validation")
     parser.add_argument("--pilot", action="store_true",
-                        help="WO-015/WO-016 pilot (20 series/cell, checkpoints only); requires --widening or --power-grid")
+                        help="WO-015/WO-016/WO-021 pilot (20 series/cell, checkpoints only); requires --widening or --power-grid or --skew")
     parser.add_argument("--power-grid", action="store_true",
                         help="WO-016 power-grid runner instead of run_validation")
     args = parser.parse_args()
@@ -895,7 +1220,26 @@ def main():
             print(f"binding verification: {'PASS' if ok else 'FAIL'} - {reason}")
         return
     if args.pilot:
-        parser.error("--pilot requires --widening or --power-grid")
+        parser.error("--pilot requires --widening or --power-grid or --skew")
+
+    if args.skew:
+        final, path = run_skew_validation(
+            out_dir=args.out_dir, unbound=args.unbound, pilot=args.pilot, repo=repo,
+        )
+        if args.pilot:
+            print(f"pilot projected_full_wall_seconds_total: "
+                  f"{final['projected_full_wall_seconds_total']:.1f}")
+            for kk, vv in final["projected_full_wall_seconds_per_cell"].items():
+                print(f"  {kk}: {vv:.1f}s")
+        else:
+            print(path)
+            print(f"binding_status: {final['binding_status']}")
+            print(f"git_sha: {final['git_sha']}")
+            print(f"dirty: {final['dirty']}")
+            print(f"wall_clock_seconds: {final['wall_clock_seconds']:.1f}")
+            ok, reason = verify_binding(final, repo)
+            print(f"binding verification: {'PASS' if ok else 'FAIL'} - {reason}")
+        return
 
     final, path = run_validation(
         out_dir=args.out_dir,
