@@ -1,0 +1,27 @@
+{
+  "alpha": 0.05,
+  "arm": "vol_cluster",
+  "arm_settings": {
+    "alpha_g": 0.08,
+    "beta_g": 0.9,
+    "generator": "vol_cluster",
+    "sigma_basis": "unconditional_marginal_sd"
+  },
+  "dsr_path": "direct via dsr.py functions, equivalence-tested against evaluate_sharpe (WO-015 amendment 2026-12-15); diagnostic CI not computed in DSR cells",
+  "hits": 948,
+  "master_seed": 20261215,
+  "mc_se_at_measured": 0.0015025518293889232,
+  "measured": 0.0474,
+  "n_boot": 99,
+  "n_obs": 1000,
+  "n_perm": null,
+  "n_series": 20000,
+  "namespace_seed": 20262415,
+  "nan_count": 0,
+  "path": "dsr",
+  "pilot": false,
+  "seeding": "SeedSequence(master+1000*path_idx+100*arm_idx).spawn(n_series); data seed=generate_state, aux seed=child.spawn(1)",
+  "sigma": 0.01,
+  "true_sharpe_ci_arm": null,
+  "wall_clock_seconds": 49.6302592754364
+}

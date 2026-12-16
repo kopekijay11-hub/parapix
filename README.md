@@ -12,7 +12,7 @@ Every number below comes from a bound artifact with its settings recorded.
 | Power floor: true Sharpe 0.5 at n_obs=1000 | PASSes at >= 0.99 | **1.000** | Power curve artifact: `results/selfvalidation_phaseb_power_20261126T064743Z.json` |
 | Minimum detectable effect (MDE) | — | **0.10** (smallest grid SR with PASS >= 0.80) | iid, N=1, CI-rejection power (PASS fraction averaged across percentile, bootstrap-SE normal, studentized, BCa-block, HAC delta-method), n_obs=1000, sigma=0.01, n_series=1000 per grid point, SR grid {0.0, 0.05, 0.10, 0.15, 0.20, 0.30, 0.50}, level=0.95, n_boot=999, master_seed=20261126 |
 
-**Documented limitation (not a bar):** CI coverage under AR(1) phi=0.3 dependence is 0.92–0.93 at nominal 0.95 across all five methods (Phase B artifact, same as above). This is an expected limitation of block bootstrap with automatic block length at this n_obs; not a library defect.
+**Documented limitation (not a bar):** CI coverage under AR(1) phi=0.3 dependence is 0.92–0.93 at nominal 0.95 across all five methods (Phase B artifact, same as above). This is an expected limitation of block bootstrap with automatic block length at this n_obs; not a library defect. WO-015 extends this: Sharpe CI coverage under volatility clustering measured **0.8915** at nominal 0.95 (below the AR(1) range; see WO-015 section), while under Student-t df=4/df=5 it measured 0.9465/0.9430. The permutation FPR under volatility clustering measured 0.0440 at nominal 0.05 — calibrated, because clustering in magnitudes does not make signs dependent (WO-015 bound artifact `results/selfvalidation_wo015_20261216T002646Z.json`).
 
 ## Power curve detail
 
@@ -59,7 +59,7 @@ Sources: Bailey & López de Prado, "The Deflated Sharpe Ratio" (2014), Eq. (1)-(
 
 ## Permutation test assumption
 
-The sign-flip permutation test assumes exchangeability: under the null the returns are symmetric about zero and signs are independent of magnitudes. It is robust to non-normality, not to autocorrelation/dependence. Under serial dependence its false-positive rate inflates, because permuting the series destroys the dependence structure the null relies on; a nominal level (e.g. 5%) can therefore be exceeded under dependence. See src/parapix/permtest.py.
+The sign-flip permutation test assumes exchangeability: under the null the returns are symmetric about zero and signs are independent of magnitudes. It is robust to non-normality — including symmetric fat tails and volatility clustering in magnitudes (WO-015 measured FPRs 0.0520 (t4) / 0.0565 (t5) / 0.0440 (vol_cluster) at nominal 0.05) — but not to autocorrelation/dependence of signs. Under serial sign dependence its false-positive rate inflates, because permuting the series destroys the dependence structure the null relies on; a nominal level (e.g. 5%) can therefore be exceeded under dependence (AR(1) phi=0.3 measured 0.111). See src/parapix/permtest.py.
 
 ## Conjunction semantics (v0.2)
 
@@ -71,7 +71,7 @@ The sign-flip permutation test assumes exchangeability: under the null the retur
 
 - **Peeking before registering:** If you look at results before writing the pre-registration, the n_candidates_tried and n_trials you report are fictitious. The prereg hash binds results to a prereg, but it cannot detect that the prereg was written *after* the fact.
 - **Undercounting n_candidates_tried / n_trials:** These are self-reported. If you tried 50 strategies but report 1, the Bonferroni/DSR correction is meaningless. This is the real weak link.
-- **Feeding non-exchangeable returns to the permutation test:** The sign-flip test assumes exchangeability under the null. Autocorrelated returns, volatility clustering, or any dependence structure will inflate the false-positive rate.
+- **Feeding non-exchangeable returns to the permutation test:** The sign-flip test assumes exchangeability under the null. Autocorrelated returns (serially dependent signs) will inflate the false-positive rate. Volatility clustering alone did not inflate it in the WO-015 bound measurement (0.0440 vs 0.05 nominal) because signs remain independent of magnitudes under clustering — do not generalize that to dependent signs.
 - **Ignoring the effective-N caveat:** Correlated trials (e.g., a smooth grid search) have an effective N smaller than the raw count. Reporting the raw count overstates the correction.
 
 ## API stability statement
@@ -180,6 +180,30 @@ Return-series bridge: N=10 sample-V exceedance at 2M (0.0004895) vs 400k (0.0005
 ### (A4) Floor rule and (A5) warning ladder
 
 A4 floor (paired common-random-number draws, one-sided 99% lower bound on (a)/(b) ≥ 0.5): **floor N = 250** (lwr99 0.680 at N=250; 0.482 at N=100 is below 0.5), gap 150 to the next grid point below. A5 ladder: the floor branch fires → **a warnings entry ships, applying below N=250**; direction: *under sample-V at small N a PASS is conservative and a FAIL is weak evidence.* The power branch does not fire. The `Results.warnings` / `verdict()` pass-through (v0.2, B4) is the channel that carries this caution to callers.
+## WO-015 Phase B: validation widening (fat tails + volatility clustering)
+
+Existing generators through the full path, measured against predictions registered before any run (Phase A grade PASS, 2026-12-15; the registered table is embedded verbatim in the bound artifact). Arms: Student-t df=4 (infinite kurtosis), Student-t df=5 (raw kurtosis 9), and vol_cluster at shipped defaults (GARCH(1,1)-form, α=0.08, β=0.90). In all three, `sigma` is the marginal/unconditional sd (`sim.py`), so the Sharpe CI arm (shift mu=0.002) has true SR = 0.2. Settings (bound artifact `results/selfvalidation_wo015_20261216T002646Z.json`, git_sha `f7184a3`, dirty=false, BOUND, wall 14308.4s): n_obs=1000, sigma=0.01, master_seed=20261215 with per-cell disjoint SeedSequence namespaces, permutation n_series=2000 (n_perm=999), DSR n_series=20000 at N=1, Sharpe CI n_series=2000 (n_boot=999, level 0.95). DSR path deviation, disclosed in the artifact: dsr_path = "direct via dsr.py functions, equivalence-tested against evaluate_sharpe (WO-015 amendment 2026-12-15); diagnostic CI not computed in DSR cells" — the equivalence test asserts exact float equality with `evaluate_sharpe(...).dsr` (`tests/test_selfvalidate.py`). NaN DSR count was 0 in every DSR cell.
+
+| Arm × path | Nominal | Registered band | Measured (MCSE) | Hit/miss |
+|---|---|---|---|---|
+| t4 × permutation FPR | 0.05 | [0.040, 0.060] | 0.0520 (0.00496) | HIT |
+| t5 × permutation FPR | 0.05 | [0.040, 0.060] | 0.0565 (0.00516) | HIT |
+| vol_cluster × permutation FPR | 0.05 | [0.040, 0.060] | 0.0440 (0.00459) | HIT |
+| t4 × DSR (N=1) | 0.05 | [0.035, 0.065] | 0.0481 (0.00151) | HIT |
+| t5 × DSR (N=1) | 0.05 | [0.043, 0.057] | 0.0502 (0.00154) | HIT |
+| vol_cluster × DSR (N=1) | 0.05 | [0.040, 0.075] | 0.0474 (0.00150) | HIT |
+| t5 × Sharpe CI (SR=0.2) | 0.95 | [0.925, 0.955] | 0.9430 (0.00518) | HIT |
+| t4 × Sharpe CI (SR=0.2) | 0.95 | [0.80, 0.96] (UNINFORMED) | 0.9465 (0.00503) | HIT |
+| vol_cluster × Sharpe CI (SR=0.2) | 0.95 | [0.82, 0.93] | 0.8915 (0.00695) | HIT |
+
+All nine measured values fall inside their registered bands — no misses. Claims, using only the outcome classes registered in Phase A:
+
+- **Permutation, calibrated:** "Under t4/t5/vol_cluster at n_obs=1000 the sign-flip permutation FPR measured 0.0520/0.0565/0.0440 against nominal 0.05 (registered band [0.040, 0.060], n_series=2000, bound artifact as above): calibrated. Symmetric fat tails and volatility clustering do not inflate this test; serial dependence of signs does (AR(1) measured 0.111)."
+- **DSR, calibrated:** "DSR at N=1 under t4/t5/vol_cluster measured 0.0481/0.0502/0.0474 vs 0.05 nominal (registered bands [0.035, 0.065]/[0.043, 0.057]/[0.040, 0.075], n_series=20000): calibrated at n_obs=1000 despite raw kurtosis infinite/9/≈4.43. The kurtosis plug-in term is inert at SR≈0 as registered."
+- **Sharpe CI under t5, mildly below nominal (hit):** "Sharpe CI coverage under t5 measured 0.9430 at nominal 0.95 — registered band [0.925, 0.955]: inside the band, below nominal. Finite-sample undercoverage of the percentile ratio interval, now measured."
+- **Sharpe CI under t4 (UNINFORMED row):** "No point prediction was registered for t4 Sharpe CI coverage (UNINFORMED, band [0.80, 0.96]); the measured value 0.9465 at nominal 0.95 stands on its own and falls inside the honesty band. It is not a calibration claim beyond this measurement at n_obs=1000."
+- **Sharpe CI under vol_cluster, undercovering (hit):** "Sharpe CI coverage under vol_cluster measured 0.8915 at nominal 0.95 — registered band [0.82, 0.93]: **undercovers**, below even the AR(1) 0.92–0.93 range. Block-bootstrap Sharpe intervals are not calibrated under volatility clustering at n_obs=1000; this is now a measured limitation, not an assumption."
+
 ## Reading the verdict (plain-language layer)
 
 Parapix also ships a presentation-only layer (`parapix.plain`) that maps a

@@ -1,0 +1,26 @@
+{
+  "alpha": 0.05,
+  "arm": "t4",
+  "arm_settings": {
+    "df": 4,
+    "generator": "student_t_noise",
+    "sigma_basis": "marginal_sd"
+  },
+  "dsr_path": null,
+  "hits": 104,
+  "master_seed": 20261215,
+  "mc_se_at_measured": 0.004964675215963275,
+  "measured": 0.052,
+  "n_boot": 99,
+  "n_obs": 1000,
+  "n_perm": 999,
+  "n_series": 2000,
+  "namespace_seed": 20261215,
+  "nan_count": 0,
+  "path": "permutation",
+  "pilot": false,
+  "seeding": "SeedSequence(master+1000*path_idx+100*arm_idx).spawn(n_series); data seed=generate_state, aux seed=child.spawn(1)",
+  "sigma": 0.01,
+  "true_sharpe_ci_arm": null,
+  "wall_clock_seconds": 481.26971316337585
+}

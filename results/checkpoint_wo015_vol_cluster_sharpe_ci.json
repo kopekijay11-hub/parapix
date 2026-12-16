@@ -1,0 +1,27 @@
+{
+  "alpha": 0.05,
+  "arm": "vol_cluster",
+  "arm_settings": {
+    "alpha_g": 0.08,
+    "beta_g": 0.9,
+    "generator": "vol_cluster",
+    "sigma_basis": "unconditional_marginal_sd"
+  },
+  "dsr_path": null,
+  "hits": 1783,
+  "master_seed": 20261215,
+  "mc_se_at_measured": 0.00695441406590088,
+  "measured": 0.8915,
+  "n_boot": 999,
+  "n_obs": 1000,
+  "n_perm": null,
+  "n_series": 2000,
+  "namespace_seed": 20263415,
+  "nan_count": 0,
+  "path": "sharpe_ci",
+  "pilot": false,
+  "seeding": "SeedSequence(master+1000*path_idx+100*arm_idx).spawn(n_series); data seed=generate_state, aux seed=child.spawn(1)",
+  "sigma": 0.01,
+  "true_sharpe_ci_arm": 0.2,
+  "wall_clock_seconds": 3714.6530270576477
+}
