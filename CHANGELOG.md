@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.1 — 2026-12-21
+
+### Fixed
+- **Prereg validation at the evaluator boundary (WO-027, audit finding 1)**: `evaluate_mean` and `evaluate_sharpe` now call `prereg.validate()` before computing. `alpha` outside (0, 1) (including `alpha=0`, which previously reached a `ZeroDivisionError`), `n_trials < 1`, `n_candidates_tried < 1`, a non-finite `minimum_effect`, and a `bars.ci_level` outside (0, 1) raise a `ValueError` naming the defect. Valid preregs compute exactly as before.
+- **CLI provenance honesty (WO-027, audit finding 2)**: `parapix check` no longer stamps `git_sha=<version string>` with an unconditional `dirty=False`. `code_version` now records `parapix_version` and sets `git_sha`/`dirty` to null when they are not determinable from an installed package; the rendered report shows `git_sha: None` instead of claiming a git SHA it does not have.
+- **Non-finite guards in the standalone helpers (WO-027, audit finding 5)**: `permtest.permutation_pvalue`, `bootstrap.ci_mean` and `bootstrap.ci_sharpe` raise `ValueError` on NaN/inf input instead of returning garbage. Entry guards only; no computation changes. `permtest.py` and `bootstrap.py` content pins change accordingly (`sim.py`/`dsr.py` pins unchanged).
+
+### Changed
+- **Unused `pandas` runtime dependency removed (WO-027, audit finding 3)**: no source or example imports it. `constraints-ci.txt` no longer pins it.
+- **README documents `content_hash`, `data_fingerprint`, `VerdictState` and `VerdictReport` (WO-027, audit finding 4)**, one line each in the API area.
+- **Test hygiene**: the sensitive-string/path scan now skips `docs/audit-*.md` audit reports, which quote the scanner's own banned strings and absolute paths by nature (the audit report commit had turned main's CI red).
+- Version bump 0.5.0 → 0.5.1 (`pyproject.toml`, `src/parapix/__init__.py`, `src/parapix/evaluate.py` fallback). No math change for valid inputs; `PLAIN_VERDICT_VERSION` unchanged (`1.2.0`).
+
 ## 0.5.0 — 2026-12-16
 
 ### Added

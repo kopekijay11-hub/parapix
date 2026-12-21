@@ -38,3 +38,12 @@ def test_ci_sharpe_finite():
     x = np.arange(1, 101, dtype=float)
     lo, hi = ci_sharpe(x, 0.95, 1)
     assert np.isfinite(lo) and np.isfinite(hi)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("fn", [ci_mean, ci_sharpe])
+def test_ci_rejects_nonfinite(bad, fn):
+    x = np.arange(1, 101, dtype=float)
+    x[7] = bad
+    with pytest.raises(ValueError, match="finite"):
+        fn(x, 0.95, 1, n_boot=99)

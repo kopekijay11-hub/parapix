@@ -142,3 +142,28 @@ def test_nan_dsr_fails_verdict():
     v = verdict(p, res)
     assert v["verdict"] == "FAIL"
     assert "corrected_p missing or exceeds alpha" in v["reasons"]
+
+@pytest.mark.parametrize(
+    "field,value,message",
+    [
+        ("alpha", 0.0, "alpha"),
+        ("n_trials", 0, "n_trials"),
+        ("n_candidates_tried", 0, "n_candidates_tried"),
+        ("minimum_effect", float("nan"), "minimum_effect"),
+        ("minimum_effect", float("inf"), "minimum_effect"),
+    ],
+)
+def test_evaluate_sharpe_rejects_invalid_prereg(field, value, message):
+    p = _make_prereg(metric="sharpe", n_trials=5)
+    setattr(p, field, value)
+    r = np.random.default_rng(3).normal(0.0, 0.01, size=500)
+    with pytest.raises(ValueError, match=message):
+        evaluate_sharpe(r, p)
+
+
+def test_evaluate_sharpe_rejects_bad_ci_level():
+    p = _make_prereg(metric="sharpe", n_trials=5)
+    p.bars = {"ci_level": 1.5}
+    r = np.random.default_rng(3).normal(0.0, 0.01, size=500)
+    with pytest.raises(ValueError, match="ci_level"):
+        evaluate_sharpe(r, p)

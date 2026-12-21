@@ -7,13 +7,13 @@ from parapix.dsr import dsr, expected_max_sharpe, sharpe_stats
 from parapix.permtest import permutation_pvalue
 import importlib.metadata
 
-from parapix.prereg import PreReg, content_hash, data_fingerprint
+from parapix.prereg import PreReg, content_hash, data_fingerprint, validate
 from scipy.stats import chi2, norm
 
 try:
     from parapix import __version__ as _PKG_VERSION
 except Exception:  # pragma: no cover
-    _PKG_VERSION = "0.5.0"
+    _PKG_VERSION = "0.5.1"
 
 
 
@@ -192,6 +192,7 @@ class Results:
 
 
 def evaluate_mean(returns, prereg: PreReg, n_perm, n_boot):
+    validate(prereg)
     x = _validate_returns(returns)
     if n_perm < prereg.n_candidates_tried / prereg.alpha - 1:
         raise ValueError("resolution: n_perm too small for Bonferroni")
@@ -253,6 +254,7 @@ def evaluate_sharpe(returns, prereg: PreReg, trial_sharpes=None, n_boot: int = 1
     """
     import numpy as np
 
+    validate(prereg)
     x = _validate_returns(returns)
     n_obs = x.shape[0]
     n_trials = prereg.n_trials

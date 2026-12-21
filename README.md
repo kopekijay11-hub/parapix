@@ -51,7 +51,7 @@ State is a plain-language reading of evidence strength; PASS/FAIL is the prereg-
 - State: STRONG
 - Verdict (PASS/FAIL): PASS
 - prereg_hash: 3e100484aeb7410d715fb44006bb62edcc9bd0a0808da354a24b6670e89ab070
-- git_sha: 0.5.0
+- git_sha: None
 - threshold_version: 1.2.0
 - warnings: []
 
@@ -88,7 +88,7 @@ Threshold table (PLAIN_VERDICT_VERSION=1.2.0):
 - kurtosis: 2.7583476970112786
 - warnings: ()
 - data_fingerprint: 15ceaa57d13a374763adbd63d97b350dec5dadee909453bbd528c84aaf24eaf1
-- parapix_version: 0.5.0
+- parapix_version: 0.5.1
 - prereg.alpha: 0.05
 - prereg.minimum_effect: 0.05
 
@@ -103,7 +103,7 @@ Recorded settings (what went into the preregistration):
   search_space: '3 moving-average windows' (answered at the prompt)
   seeds: data=20261216, permutation=20261217, split=20261218 (fixed defaults)
   bars: ci_level=0.95
-  code_version: git_sha='0.5.0' (from parapix.__version__), dirty=False
+  code_version: parapix_version='0.5.1', git_sha=None, dirty=None (git sha and dirty are not determinable from an installed package)
   n_boot: 1999
 
 Reproduce this run non-interactively:
@@ -191,6 +191,13 @@ The sign-flip permutation test assumes exchangeability: under the null the retur
 ## API stability statement
 
 **v0.x:** The pre-registration / verdict contracts (PreReg, Results, verdict() return) are the stable core. Other surfaces (bootstrap internals, simulation helpers, self-validation runner) may change without deprecation cycles. All breaking changes are recorded in the CHANGELOG.
+
+Top-level exports (`parapix/__init__.py`), one line each:
+
+- `content_hash(prereg)` — SHA-256 of the `PreReg` canonical JSON (sorted keys, compact separators); the hash that binds results to a preregistration.
+- `data_fingerprint(returns)` — SHA-256 over the observation count and the float64 bytes of the returns array; identifies the data without storing it.
+- `VerdictState` (`parapix.plain`) — the plain-language states: STRONG, PROMISING, NO_EVIDENCE, UNDERPOWERED, INSUFFICIENT_DATA.
+- `VerdictReport` (`parapix.plain`) — dataclass returned by `render_report()`: state, verdict, reasons, prereg_hash, git_sha, warnings, threshold_version, rendered.
 
 ## WO-003b Phase B: Sharpe CI Under Dependence — Coverage Reconciliation
 

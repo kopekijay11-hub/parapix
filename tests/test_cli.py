@@ -61,7 +61,7 @@ def base_args(path, *extra):
 
 def test_version(capsys):
     assert cli.main(["--version"]) == 0
-    assert capsys.readouterr().out == "parapix 0.5.0\n"
+    assert capsys.readouterr().out == "parapix 0.5.1\n"
 
 
 def test_check_help_has_examples_and_csv_format(capsys):
@@ -366,9 +366,19 @@ def test_defaults_are_recorded(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "alpha: 0.05 (default" in out
     assert "seeds: data=20261216, permutation=20261217, split=20261218 (fixed defaults)" in out
-    assert "code_version: git_sha='0.5.0'" in out
+    assert "code_version: parapix_version='0.5.1', git_sha=None, dirty=None" in out
     assert "bars: ci_level=0.95" in out
     assert "n_boot: 1999" in out
+
+
+def test_provenance_does_not_claim_a_git_sha(tmp_path, capsys):
+    path = write_csv(tmp_path, ["returns"], [[v] for v in gauss_returns()])
+    assert cli.main(base_args(path)) == 0
+    out = capsys.readouterr().out
+    assert "- git_sha: None" in out
+    assert "git_sha='0.5.1'" not in out
+    assert "git_sha: 0.5.1" not in out
+    assert "dirty=False" not in out
 
 
 def test_make_prereg_fields(tmp_path):
@@ -392,7 +402,7 @@ def test_make_prereg_fields(tmp_path):
     assert prereg.search_space == "seven variants"
     assert prereg.bars == {"ci_level": 0.95}
     assert prereg.seeds == {"data": 20261216, "permutation": 20261217, "split": 20261218}
-    assert prereg.code_version == {"git_sha": "0.5.0", "dirty": False}
+    assert prereg.code_version == {"parapix_version": "0.5.1", "git_sha": None, "dirty": None}
     datetime.fromisoformat(prereg.created_utc.replace("Z", "+00:00"))
 
 

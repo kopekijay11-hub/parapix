@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 
@@ -42,6 +43,12 @@ def validate(prereg):
         raise ValueError("metric must be non-empty")
     if not (0 < prereg.alpha < 1):
         raise ValueError("alpha must satisfy 0 < alpha < 1")
+    if (
+        not isinstance(prereg.minimum_effect, (int, float))
+        or isinstance(prereg.minimum_effect, bool)
+        or not math.isfinite(prereg.minimum_effect)
+    ):
+        raise ValueError("minimum_effect must be a finite number")
     if prereg.n_candidates_tried < 1:
         raise ValueError("n_candidates_tried must be >= 1")
     if prereg.n_trials < 1:
@@ -62,10 +69,14 @@ def validate(prereg):
         raise ValueError("bars.ci_level must satisfy 0 < ci_level < 1")
     if not isinstance(prereg.code_version, dict):
         raise ValueError("code_version must be a dict")
-    if "git_sha" not in prereg.code_version or not isinstance(prereg.code_version["git_sha"], str):
-        raise ValueError("code_version.git_sha must be a str")
-    if "dirty" not in prereg.code_version or not isinstance(prereg.code_version["dirty"], bool):
-        raise ValueError("code_version.dirty must be a bool")
+    if "git_sha" not in prereg.code_version or not (
+        prereg.code_version["git_sha"] is None or isinstance(prereg.code_version["git_sha"], str)
+    ):
+        raise ValueError("code_version.git_sha must be a str or None")
+    if "dirty" not in prereg.code_version or not (
+        prereg.code_version["dirty"] is None or isinstance(prereg.code_version["dirty"], bool)
+    ):
+        raise ValueError("code_version.dirty must be a bool or None")
     if not isinstance(prereg.search_space, str):
         raise ValueError("search_space must be a str")
     try:

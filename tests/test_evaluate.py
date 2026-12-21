@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from parapix.evaluate import evaluate_mean
 from parapix.prereg import PreReg
 
@@ -69,3 +70,27 @@ def test_results_roundtrip():
     assert res.data_fingerprint == res2.data_fingerprint
     assert res.parapix_version == res2.parapix_version
     assert res.mde == res2.mde
+
+
+def test_evaluate_mean_rejects_alpha_zero_with_named_error():
+    p = make_prereg()
+    p.alpha = 0.0
+    x = np.random.default_rng(0).normal(loc=0.1, scale=1.0, size=100)
+    with pytest.raises(ValueError, match="alpha"):
+        evaluate_mean(x, p, 999, 100)
+
+
+def test_evaluate_mean_rejects_zero_trials():
+    p = make_prereg()
+    p.n_candidates_tried = 0
+    x = np.random.default_rng(0).normal(loc=0.1, scale=1.0, size=100)
+    with pytest.raises(ValueError, match="n_candidates_tried"):
+        evaluate_mean(x, p, 999, 100)
+
+
+def test_evaluate_mean_rejects_nonfinite_minimum_effect():
+    p = make_prereg()
+    p.minimum_effect = float("inf")
+    x = np.random.default_rng(0).normal(loc=0.1, scale=1.0, size=100)
+    with pytest.raises(ValueError, match="minimum_effect"):
+        evaluate_mean(x, p, 999, 100)

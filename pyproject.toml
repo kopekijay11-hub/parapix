@@ -4,14 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "parapix"
-version = "0.5.0"
+version = "0.5.1"
 description = "Is this strategy's edge real, or is it noise?"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.5.3,<3",
     "scipy>=1.18.1,<2",
-    "pandas>=3.0.5,<4",
 ]
 keywords = ["deflated sharpe", "multiple testing", "backtesting", "strategy validation"]
 classifiers = [

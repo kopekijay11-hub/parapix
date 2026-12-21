@@ -272,7 +272,7 @@ def _make_prereg(
         seeds=dict(DEFAULT_SEEDS),
         split_scheme="single_series",
         bars={"ci_level": DEFAULT_CI_LEVEL},
-        code_version={"git_sha": __version__, "dirty": False},
+        code_version={"parapix_version": __version__, "git_sha": None, "dirty": None},
         search_space=search_space,
     )
 
@@ -344,8 +344,9 @@ def _settings_block(
         f"  seeds: data={seeds['data']}, permutation={seeds['permutation']}, "
         f"split={seeds['split']} (fixed defaults)",
         f"  bars: ci_level={prereg.bars['ci_level']}",
-        f"  code_version: git_sha={prereg.code_version['git_sha']!r} "
-        f"(from parapix.__version__), dirty={prereg.code_version['dirty']}",
+        f"  code_version: parapix_version={prereg.code_version['parapix_version']!r}, "
+        f"git_sha={prereg.code_version['git_sha']!r}, dirty={prereg.code_version['dirty']!r} "
+        "(git sha and dirty are not determinable from an installed package)",
         f"  n_boot: {N_BOOT}",
     ]
     if n_perm is not None:

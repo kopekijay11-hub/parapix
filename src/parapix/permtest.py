@@ -10,6 +10,8 @@ def permutation_pvalue(returns, seed, n_perm=9999):
     Rejection under skew can reflect asymmetry, not only a nonzero mean.
     """
     returns = np.asarray(returns, dtype=float)
+    if not np.all(np.isfinite(returns)):
+        raise ValueError("returns must be finite (no NaN or inf)")
     n = returns.shape[0]
     rng = np.random.default_rng(seed)
     obs = float(returns.mean())

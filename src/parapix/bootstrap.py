@@ -44,6 +44,8 @@ def _auto_block_length(returns):
 
 def ci_mean(returns, level, seed, n_boot=1999, block_length=None):
     returns = np.asarray(returns, dtype=float)
+    if not np.all(np.isfinite(returns)):
+        raise ValueError("returns must be finite (no NaN or inf)")
     n = returns.shape[0]
     if block_length is None:
         _, bl = _auto_block_length(returns)
@@ -63,6 +65,8 @@ def ci_mean(returns, level, seed, n_boot=1999, block_length=None):
 
 def ci_sharpe(returns, level, seed, n_boot=1999, block_length=None):
     returns = np.asarray(returns, dtype=float)
+    if not np.all(np.isfinite(returns)):
+        raise ValueError("returns must be finite (no NaN or inf)")
     n = returns.shape[0]
     if block_length is None:
         _, bl = _auto_block_length(returns)
