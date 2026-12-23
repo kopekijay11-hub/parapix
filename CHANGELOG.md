@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 — 2026-12-23
+
+### Added
+- **`parapix review <trades.csv>` trade-history audit (WO-028)** (`src/parapix/review.py` plus the `review` subcommand in `cli.py`): reports evidence about the user's own past trades — never picks, entries, or future trades. The pnl column is required (auto-detected from `pnl`/`profit`/`pl`/`net`, `--pnl-column NAME` overrides; missing/ambiguous is a plain-English error, exit 2, no traceback); symbol/direction/entry-time/exit-time columns are auto-detected (`--symbol-column`, `--direction-column`, `--time-column`, `--exit-time-column`) and absent optional columns skip their segment families with the skip stated, never silently. Segment families: symbol, direction, entry hour-of-day (times as-given), weekday, and holding-time buckets (`<1h`, `1-4h`, `4-24h`, `>24h`, only with both entry and exit times); segments below 10 trades are `INSUFFICIENT_DATA`, never tested or ranked. The overall verdict is `evaluate_mean` over per-trade pnl under an auto-built prereg (`trials = 1 + total segments tested`, the segment search declared in `search_space`); one Bonferroni total covers the overall test, all positive-side segment tests, and all negative-side bleed tests (same sign-flip machinery on sign-flipped pnl), and the count is printed — review never prompts for trials/search space, and the output states in one sentence that undeclared searching before the review is NOT corrected for. Report: (a) overall verdict, (b) "Where the evidence is", (c) "Where you bleed", (d) "Do not build rules on these", (e) the reproduce line with all flags. Exit 0 on a completed review regardless of verdict, 2 on input errors.
+- `tests/test_review.py`: 21 hermetic tests on synthetic trade logs (planted edge survives correction, pure noise yields nothing, small segments insufficient, skipped families, column detection/override, Bonferroni count equals segments tested, bleed sign-flip counting, reproduce line, exit codes).
+
+### Changed
+- Version bump 0.5.1 → 0.6.0 (`pyproject.toml`, `src/parapix/__init__.py`, `src/parapix/evaluate.py` fallback). Additive only: no math change, no change to `check`/library behavior; pinned math files (`sim.py`, `dsr.py`, `permtest.py`, `bootstrap.py`) untouched.
+
 ## 0.5.1 — 2026-12-21
 
 ### Fixed

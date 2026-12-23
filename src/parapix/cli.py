@@ -61,6 +61,25 @@ CSV format: one row per period, an optional header row, and the chosen column
 holds per-period returns as decimals (0.01 means 1%).
 """
 
+REVIEW_EXAMPLES = """\
+Examples:
+  parapix review trades.csv
+      Audit a trade log: overall verdict first, then the segments (symbol,
+      direction, entry hour, weekday, holding time) where the evidence is,
+      where you bleed, and the best-looking segments not to build rules on.
+      Review reports evidence about your past trades; it never recommends
+      picks, entries, or future trades, and it never asks how many trials
+      you ran -- the segment count is computed and corrected for.
+
+  parapix review trades.csv --pnl-column profit --alpha 0.05 --yes
+      Fully non-interactive, naming the pnl column yourself.
+
+CSV format: one row per trade with a header row. The pnl column is required
+(auto-detected from pnl, profit, pl or net); symbol, direction and entry /
+exit time columns are auto-detected when present and their segment families
+are stated as skipped when they are not.
+"""
+
 
 class CliError(Exception):
     """A plain-English input or usage problem (exit code 2)."""
@@ -485,6 +504,25 @@ def _run_check(args) -> None:
     print(f"  {command}")
 
 
+def _run_review(args) -> None:
+    # Review never prompts: the segment count is computed, not declared, and
+    # --yes is accepted for scripted use (it changes nothing here).
+    from parapix.review import review_trades
+
+    path = Path(args.csv)
+    alpha = DEFAULT_ALPHA if args.alpha is None else args.alpha
+    report = review_trades(
+        path,
+        alpha=alpha,
+        pnl_column=args.pnl_column,
+        symbol_column=args.symbol_column,
+        direction_column=args.direction_column,
+        time_column=args.time_column,
+        exit_time_column=args.exit_time_column,
+    )
+    print(report.render(), end="")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="parapix",
@@ -559,6 +597,63 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="never ask questions: every answer must come from a flag",
     )
+    review = sub.add_parser(
+        "review",
+        help="audit a trade-history CSV and report where the evidence is",
+        description=(
+            "Read a CSV trade log, print the overall plain verdict first, then "
+            "segment evidence (symbol, direction, entry hour-of-day, weekday, "
+            "holding time) with every segment test counted in one Bonferroni "
+            "correction. Review reports evidence about your past trades; it "
+            "never recommends picks, entries, or future trades."
+        ),
+        epilog=REVIEW_EXAMPLES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    review.add_argument("csv", help="CSV trade log with a header row, one row per trade")
+    review.add_argument(
+        "--pnl-column",
+        default=None,
+        metavar="NAME",
+        help="which column holds each trade's profit/loss (auto-detected from pnl, profit, pl or net; required)",
+    )
+    review.add_argument(
+        "--symbol-column",
+        default=None,
+        metavar="NAME",
+        help="which column holds the symbol (auto-detected from symbol, ticker or instrument)",
+    )
+    review.add_argument(
+        "--direction-column",
+        default=None,
+        metavar="NAME",
+        help="which column holds the direction (auto-detected from direction, side or type)",
+    )
+    review.add_argument(
+        "--time-column",
+        default=None,
+        metavar="NAME",
+        help="which column holds the entry time (auto-detected from entry_time, open_time, time or date; times are taken as given)",
+    )
+    review.add_argument(
+        "--exit-time-column",
+        default=None,
+        metavar="NAME",
+        dest="exit_time_column",
+        help="which column holds the exit time, for holding-time segments (auto-detected from exit_time or close_time)",
+    )
+    review.add_argument(
+        "--alpha",
+        type=float,
+        default=None,
+        metavar="A",
+        help="false-positive rate you accept (default 0.05)",
+    )
+    review.add_argument(
+        "--yes",
+        action="store_true",
+        help="never ask questions (review never prompts anyway; accepted for scripts)",
+    )
     return parser
 
 
@@ -569,6 +664,18 @@ def main(argv=None) -> int:
     except SystemExit as exc:
         code = exc.code
         return EXIT_OK if code in (None, 0) else EXIT_INPUT
+    if args.command == "review":
+        from parapix.review import ReviewError
+
+        try:
+            _run_review(args)
+        except ReviewError as exc:
+            print(f"parapix review: {exc}", file=sys.stderr)
+            return EXIT_INPUT
+        except (ValueError, OSError) as exc:
+            print(f"parapix review: {exc}", file=sys.stderr)
+            return EXIT_INPUT
+        return EXIT_OK
     if args.command != "check":
         parser.print_help()
         return EXIT_INPUT

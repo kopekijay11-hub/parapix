@@ -112,6 +112,80 @@ Reproduce this run non-interactively:
 
 The last line of every run is the exact non-interactive command that reproduces it.
 
+## Review your trade history
+
+```
+parapix review trades.csv
+```
+
+Review reports evidence about your past trades, and which improvements the data supports — it never recommends picks, entries, or future trades. Parapix stays the referee.
+
+The trade log is a CSV with a header row, one row per trade. The pnl column is required and is auto-detected from `pnl`, `profit`, `pl` or `net` (a missing or ambiguous pnl column is a plain-English error, exit 2, no traceback); pass `--pnl-column NAME` to name it yourself. Symbol (`symbol`/`ticker`/`instrument`), direction (`direction`/`side`/`type`), entry time (`entry_time`/`open_time`/`time`/`date`) and exit time (`exit_time`/`close_time`) columns are auto-detected when present (`--symbol-column`, `--direction-column`, `--time-column`, `--exit-time-column` override), and the chosen columns are stated in the output. Optional columns that are absent are not silent: those segment families are listed as skipped.
+
+Segment families, where the columns support them: symbol, direction, entry hour-of-day (0-23, times taken as given — timezone as-given, no conversion), weekday, and holding-time bucket (`<1h`, `1-4h`, `4-24h`, `>24h`, only when both entry and exit time columns exist). Segments with fewer than 10 trades are listed as `INSUFFICIENT_DATA` and are never tested or ranked. Every tested segment reports n, mean pnl, total pnl, win rate, corrected p and a plain state.
+
+The overall verdict comes first (plain verdict, PASS/FAIL and warnings, as with `check`), from an auto-built preregistration: `trials = 1 + total segments tested`, with the segment search declared in `search_space`. Review never prompts for trials or a search space — the count is computed. The Bonferroni correction covers the overall test, every positive-side segment test, and every negative-side (bleed, sign-flipped) test, and the total is printed. One plain limit: undeclared searching before this review (strategies you tried to produce these trades) is NOT corrected for here — only the segment search computed in the review is. Exit 0 on a completed review regardless of verdict; exit 2 on input errors.
+
+Sample session (verbatim from an actual run on a 160-trade synthetic log with a planted symbol edge; run `parapix review trades.csv --help` for flags):
+
+```
+Parapix review: trades.csv
+This review reports evidence about your past trades; it does not recommend picks, entries, or future trades.
+
+Columns used:
+  pnl column: 1 ('pnl') — auto-detected by name
+  symbol column: 0 ('symbol') — auto-detected by name
+  direction column: (none found)
+  entry time column: (none found)
+  exit time column: (none found)
+
+Plain verdict: STRONG - the evidence for a real edge is strong
+PASS/FAIL: PASS
+Reasons:
+  - (none)
+Warnings:
+  - (none)
+
+(a) Overall verdict
+  Trades reviewed: n=160, mean pnl=4.92216, total pnl=787.546, win rate=0.7, corrected p=0.00030000000000000003 (raw p=0.0001), trials=3, alpha=0.05.
+  Bonferroni correction: 1 overall test + 2 segment test(s) + 0 bleed (negative-side, sign-flipped) test(s) = 3 tests in total; every corrected p multiplies its raw p by 3.
+  Computed count: this review computed and tested 2 segment(s) on the positive side and 0 on the negative (bleed) side, 2 segment-side tests in all, and that computed count is the correction above.
+  Undeclared searching before this review (strategies you tried to produce these trades) is NOT corrected for here — only the segment search computed above is corrected for.
+  search_space: 'auto: review of trades.csv: 1 overall test + 2 segment test(s) + 0 bleed (negative-side) test(s) = 3 test(s) in the Bonferroni correction; segment families searched: symbol (2 segment(s))'
+  run_id: trades-review-20261223T221137Z
+  n_perm: 9999
+
+Skipped segment families:
+  - direction segments: skipped — no direction column was found (looked for direction, side or type; pass --direction-column NAME to use one)
+  - entry hour-of-day segments: skipped — no entry time column was found (looked for entry_time, open_time, time or date; pass --time-column NAME to use one)
+  - weekday segments: skipped — no entry time column was found (pass --time-column NAME to use one)
+  - holding-time segments (<1h, 1-4h, 4-24h, >24h): skipped — both an entry time column and an exit time column are needed (looked for exit_time or close_time; pass --exit-time-column NAME to use one)
+
+Every tested segment (n >= 10; smaller segments are listed separately below):
+  - symbol=EDGE: n=80, mean pnl=8.37437, total pnl=669.95, win rate=0.825, raw p=0.0001, corrected p=0.00030000000000000003, plain state=STRONG
+  - symbol=FLAT: n=80, mean pnl=1.46995, total pnl=117.596, win rate=0.575, raw p=0.0946, corrected p=0.2838, plain state=NO_EVIDENCE
+
+Segments with too few trades (INSUFFICIENT_DATA — never tested, never ranked):
+  - (none)
+
+(b) Where the evidence is
+  Segments whose corrected p <= alpha, ranked by corrected p:
+  - symbol=EDGE: n=80, mean pnl=8.37437, total pnl=669.95, win rate=0.825, raw p=0.0001, corrected p=0.00030000000000000003, plain state=STRONG
+
+(c) Where you bleed
+  Negative-mean segments with at least 10 trades, ranked by total loss (largest loss first); 'supported' means the negative-side corrected p (sign-flipped pnl, counted in the same Bonferroni total) is <= alpha:
+  No negative-mean segment with at least 10 trades was found.
+
+(d) Do not build rules on these
+  Best-looking (positive-mean) segments that do NOT survive correction, ranked by mean pnl (best-looking first):
+  - symbol=FLAT: n=80 (n=80), mean pnl=1.46995, total pnl=117.596, win rate=0.575, corrected p=0.2838 — does not survive correction; do not build a rule on this segment
+
+(e) Reproduce this run non-interactively:
+  parapix review trades.csv --pnl-column pnl --symbol-column symbol --alpha 0.05 --yes
+```
+
+The sections after the overall verdict are: (b) "Where the evidence is" — segments whose corrected p <= alpha; (c) "Where you bleed" — negative-mean segments ranked by total loss, each labelled supported (negative-side corrected p <= alpha, sign-flipped, counted in the same Bonferroni total) or not distinguishable from noise; (d) "Do not build rules on these" — best-looking segments that do not survive correction; (e) the reproduce line with all flags.
+
 ## v0.1 validation bars
 
 Every number below comes from a bound artifact with its settings recorded.
