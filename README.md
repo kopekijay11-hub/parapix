@@ -103,7 +103,7 @@ Recorded settings (what went into the preregistration):
   search_space: '3 moving-average windows' (answered at the prompt)
   seeds: data=20261216, permutation=20261217, split=20261218 (fixed defaults)
   bars: ci_level=0.95
-  code_version: parapix_version='0.5.1', git_sha=None, dirty=None (git sha and dirty are not determinable from an installed package)
+  code_version: parapix_version='0.6.0', git_sha=None, dirty=None (git sha and dirty are not determinable from an installed package)
   n_boot: 1999
 
 Reproduce this run non-interactively:
