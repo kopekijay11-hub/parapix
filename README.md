@@ -1,4 +1,4 @@
-Parapix — a toolkit for testing the statistical significance of trading strategy returns. It provides block-bootstrap confidence intervals for mean and Sharpe ratio (with iid and dependent data), a permutation test for the null of zero skill, and the Deflated Sharpe Ratio (DSR) for multiple-testing correction.
+Parapix — `parapix check returns.csv` asks whether a strategy's edge is real or noise; `parapix review trades.csv` audits your trade history. A toolkit for testing the statistical significance of trading strategy returns. It provides block-bootstrap confidence intervals for mean and Sharpe ratio (with iid and dependent data), a permutation test for the null of zero skill, and the Deflated Sharpe Ratio (DSR) for multiple-testing correction.
 
 [![PyPI version](https://img.shields.io/pypi/v/parapix.svg)](https://pypi.org/project/parapix/)
 
@@ -88,7 +88,7 @@ Threshold table (PLAIN_VERDICT_VERSION=1.2.0):
 - kurtosis: 2.7583476970112786
 - warnings: ()
 - data_fingerprint: 15ceaa57d13a374763adbd63d97b350dec5dadee909453bbd528c84aaf24eaf1
-- parapix_version: 0.5.1
+- parapix_version: 0.6.0
 - prereg.alpha: 0.05
 - prereg.minimum_effect: 0.05
 
@@ -513,3 +513,7 @@ N candidates = 20 (19 null + 1 planted), n_obs = 1000
 
 elapsed = 6.3s
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
