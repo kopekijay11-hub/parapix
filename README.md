@@ -186,6 +186,60 @@ Segments with too few trades (INSUFFICIENT_DATA — never tested, never ranked):
 
 The sections after the overall verdict are: (b) "Where the evidence is" — segments whose corrected p <= alpha; (c) "Where you bleed" — negative-mean segments ranked by total loss, each labelled supported (negative-side corrected p <= alpha, sign-flipped, counted in the same Bonferroni total) or not distinguishable from noise; (d) "Do not build rules on these" — best-looking segments that do not survive correction; (e) the reproduce line with all flags.
 
+## Batch: grade a folder
+
+`parapix batch <folder>` evaluates every `*.csv` in a folder (non-recursive, sorted by name) through the same evaluation as `parapix check`, declares trials once for the batch, ranks the results by plain evidence state and corrected p-value, and continues past individual file failures. Parapix judges what it is fed; it never searches for or recommends picks.
+
+Sample session (verbatim from an actual run):
+
+```
+$ parapix batch candidates --trials 4 --search-space "4 candidate strategies" --minimum-effect 0.2 --yes
+Parapix batch: /tmp/tmpoajr78sb/candidates
+Metric: sharpe | alpha: 0.05 | minimum_effect: 0.2
+Trials declared once for the batch: 4 (search_space='4 candidate strategies'); per-file searching beyond this declaration is not corrected for.
+
+file         n_obs  state         PASS/FAIL  corrected_p  warnings
+-----------  -----  ------------  ---------  -----------  --------
+strat_a.csv  200    STRONG        PASS       0            0       
+strat_c.csv  35     UNDERPOWERED  FAIL       0.99703      0       
+strat_b.csv  200    NO_EVIDENCE   FAIL       0.99745      0       
+broken.csv   -      ERROR         -          -            -         error: broken.csv: no column is numeric in every row
+
+Summary by state (4 total): STRONG: 1, PROMISING: 0, UNDERPOWERED: 1, NO_EVIDENCE: 1, INSUFFICIENT_DATA: 0, ERROR: 1
+
+Reproduce this run non-interactively:
+  parapix batch /tmp/tmpoajr78sb/candidates --trials 4 --search-space '4 candidate strategies' --minimum-effect 0.2 --alpha 0.05 --metric sharpe --yes
+```
+
+## Watch: re-grade as data lands
+
+`parapix watch <file>` polls a CSV file's `mtime` and `size` every `--interval` seconds (default `60`, minimum `5`) using stdlib polling — no daemonizing, no background service, no network. It auto-detects `review` (when a `pnl` header column is present) or `check` unless `--mode` is given, prints the full verdict summary on the first run, and prints a timestamped line on re-checks only when the plain verdict state or `PASS/FAIL` changes (or a quiet heartbeat unless `--quiet`). Use `--once` for a single evaluation. Parapix judges what it is fed; it never searches for or recommends picks.
+
+Sample session (verbatim from an actual `--once` run):
+
+```
+$ parapix watch strat_a.csv --once --trials 4 --search-space "4 candidate strategies" --yes
+Mode: check (auto-detected: check (no pnl column in header))
+Parapix watch (check): /tmp/tmpoajr78sb/candidates/strat_a.csv
+Plain verdict: STRONG - the evidence for a real edge is strong
+PASS/FAIL: PASS
+Reasons:
+  - (none)
+Warnings:
+  - (none)
+
+# Verdict: STRONG
+
+State is a plain-language reading of evidence strength; PASS/FAIL is the prereg-gated conjunction, and the two can disagree.
+
+- State: STRONG
+- Verdict (PASS/FAIL): PASS
+- prereg_hash: 197024d0669acb41cad16741c62a03e51c18df2dddb247257f56449b20611863
+- git_sha: None
+- threshold_version: 1.2.0
+- warnings: []
+```
+
 ## v0.1 validation bars
 
 Every number below comes from a bound artifact with its settings recorded.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0 — 2026-12-29
+
+### Added
+- **`parapix batch <folder>` folder evaluation (WO-031)** (`src/parapix/batch.py` plus the `batch` subcommand in `cli.py`): evaluates every `*.csv` in `<folder>` (non-recursive, sorted by name) through the same evaluation as `parapix check`. Honesty: `--trials` and `--search-space` are prompted interactively when missing and error with exit 2 non-interactively; trials are declared once for the batch and output states that per-file searching beyond the declaration is not corrected for. Individual file parse/evaluation errors are listed with plain-English messages and the batch continues. Output: ranked evidence table (`STRONG`, `PROMISING`, `UNDERPOWERED`, `NO_EVIDENCE`, `INSUFFICIENT_DATA`, errors last; within state by corrected p), summary counts by state, and reproduce line. Exit 0 if at least one file evaluated; exit 2 if folder is missing/empty/no CSVs or honesty flags missing non-interactively.
+- **`parapix watch <file>` polling re-evaluator (WO-031)** (`src/parapix/watch.py` plus the `watch` subcommand in `cli.py`): stdlib `os.stat` (`mtime` + `size`) and `time.sleep` polling every `--interval` seconds (default `60`, minimum `5` enforced with plain error; no daemonizing, no background service, no network, no new dependencies). Mode is auto-detected from headers (`pnl` column present = `review`, else `check`) unless `--mode` is given, with choice stated. First run prints full verdict summary; subsequent re-checks print a timestamped line only when plain verdict state or `PASS/FAIL` changes (one quiet heartbeat line per re-check at most, or silent with `--quiet`). Unreadable/mid-write files report once and keep watching; `Ctrl-C` exits cleanly with `(runs, verdict changes)` summary; `--once` runs once and exits.
+- `tests/test_batch.py` and `tests/test_watch.py`: 14 hermetic tests covering ranking order, bad-file resilience, honesty flags, empty/missing folders, reproduce line, `watch --once` in both modes, mtime-based change detection with injected clock/sleep, verdict-change-only output, unreadable-file resilience, and interval floor.
+
+### Changed
+- Version bump 0.6.0 → 0.7.0 (`pyproject.toml`, `src/parapix/__init__.py`, `src/parapix/evaluate.py` fallback). Additive only: no math change, no change to `check`/`review`/library behavior; pinned math files (`sim.py`, `dsr.py`, `permtest.py`, `bootstrap.py`) untouched.
+
 ## 0.6.0 — 2026-12-23
 
 ### Added

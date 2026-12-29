@@ -504,6 +504,115 @@ def _run_check(args) -> None:
     print(f"  {command}")
 
 
+def _resolve_honesty_args(args, metric: str) -> tuple[int, str, float, float]:
+    interactive = _is_interactive(args.yes)
+    if args.trials is None:
+        if interactive:
+            trials = _ask_trials()
+        else:
+            raise CliError(
+                "--trials is required when not running interactively (no terminal, "
+                "or --yes): how many strategy variants did you try before picking "
+                "this one? Count everything, including the ones that failed."
+            )
+    else:
+        trials = args.trials
+    if trials < 1:
+        raise CliError("--trials must be at least 1")
+
+    if args.search_space is None:
+        if interactive:
+            search_space = _ask_search_space()
+        else:
+            raise CliError(
+                "--search-space is required when not running interactively (no "
+                "terminal, or --yes): describe the strategies, parameters, or ideas "
+                'you compared, for example "20 moving-average windows".'
+            )
+    else:
+        search_space = args.search_space
+
+    if args.minimum_effect is not None:
+        minimum_effect = args.minimum_effect
+    elif interactive:
+        minimum_effect, _ = _ask_minimum_effect(metric)
+    else:
+        minimum_effect = DEFAULT_MINIMUM_EFFECT[metric]
+
+    alpha = DEFAULT_ALPHA if args.alpha is None else args.alpha
+    if not (0.0 < alpha < 1.0):
+        raise CliError("--alpha must be strictly between 0 and 1")
+    return trials, search_space, minimum_effect, alpha
+
+
+def _run_batch(args) -> int:
+    from parapix.batch import BatchError, run_batch
+
+    trials, search_space, minimum_effect, alpha = _resolve_honesty_args(args, args.metric)
+    try:
+        report = run_batch(
+            args.folder,
+            trials=trials,
+            search_space=search_space,
+            minimum_effect=minimum_effect,
+            alpha=alpha,
+            metric=args.metric,
+        )
+    except BatchError as exc:
+        raise CliError(str(exc)) from None
+    print(report.render(), end="")
+    if report.evaluated_count == 0:
+        print("parapix batch: no files could be evaluated", file=sys.stderr)
+        return EXIT_INPUT
+    return EXIT_OK
+
+
+def _run_watch(args) -> int:
+    from parapix.watch import MIN_INTERVAL, WatchError, detect_mode, watch_file
+
+    if not math.isfinite(args.interval) or args.interval < MIN_INTERVAL:
+        raise CliError(
+            f"--interval must be at least {int(MIN_INTERVAL)} seconds (got {args.interval:g})"
+        )
+    alpha = DEFAULT_ALPHA if args.alpha is None else args.alpha
+    if not (0.0 < alpha < 1.0):
+        raise CliError("--alpha must be strictly between 0 and 1")
+
+    path = Path(args.file)
+    try:
+        if args.mode is None:
+            resolved_mode, mode_reason = detect_mode(path)
+        else:
+            resolved_mode = args.mode
+            mode_reason = f"flag --mode {args.mode}"
+    except WatchError as exc:
+        raise CliError(str(exc)) from None
+
+    if resolved_mode == "check":
+        trials, search_space, minimum_effect, alpha = _resolve_honesty_args(args, "sharpe")
+    else:
+        trials = None
+        search_space = None
+        minimum_effect = None
+
+    try:
+        watch_file(
+            path,
+            mode=resolved_mode,
+            mode_reason=mode_reason,
+            interval=args.interval,
+            trials=trials,
+            search_space=search_space,
+            minimum_effect=minimum_effect,
+            alpha=alpha,
+            once=args.once,
+            quiet=args.quiet,
+        )
+    except WatchError as exc:
+        raise CliError(str(exc)) from None
+    return EXIT_OK
+
+
 def _run_review(args) -> None:
     # Review never prompts: the segment count is computed, not declared, and
     # --yes is accepted for scripted use (it changes nothing here).
@@ -654,6 +763,118 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="never ask questions (review never prompts anyway; accepted for scripts)",
     )
+    batch = sub.add_parser(
+        "batch",
+        help="evaluate every *.csv in a folder and rank the evidence",
+        description=(
+            "Read every *.csv in a folder (non-recursive, sorted by name), run each "
+            "through the same evaluation as check with one shared trial declaration, "
+            "and print a ranked evidence table."
+        ),
+    )
+    batch.add_argument("folder", help="folder containing *.csv return files")
+    batch.add_argument(
+        "--trials",
+        type=int,
+        default=None,
+        metavar="N",
+        help="how many strategy variants you tried across the batch (count failures too)",
+    )
+    batch.add_argument(
+        "--search-space",
+        default=None,
+        metavar="TEXT",
+        help="one-line description of the strategies/parameters you compared",
+    )
+    batch.add_argument(
+        "--minimum-effect",
+        type=float,
+        default=None,
+        metavar="X",
+        help="smallest effect that would matter to you (per-period Sharpe, or mean return)",
+    )
+    batch.add_argument(
+        "--alpha",
+        type=float,
+        default=None,
+        metavar="A",
+        help="false-positive rate you accept (default 0.05)",
+    )
+    batch.add_argument(
+        "--metric",
+        choices=("sharpe", "mean"),
+        default="sharpe",
+        help="what to test: the Sharpe ratio (default) or the mean return",
+    )
+    batch.add_argument(
+        "--yes",
+        action="store_true",
+        help="never ask questions: every answer must come from a flag",
+    )
+    watch = sub.add_parser(
+        "watch",
+        help="watch a CSV file and re-evaluate when it changes",
+        description=(
+            "Poll a CSV file for mtime+size changes and re-run check or review on "
+            "change, printing a timestamped line only when the verdict changes."
+        ),
+    )
+    watch.add_argument("file", help="CSV file to watch")
+    watch.add_argument(
+        "--mode",
+        choices=("check", "review"),
+        default=None,
+        help="evaluation mode (default: auto-detect from headers)",
+    )
+    watch.add_argument(
+        "--interval",
+        type=float,
+        default=60.0,
+        metavar="SECONDS",
+        help="poll interval in seconds (default 60, minimum 5)",
+    )
+    watch.add_argument(
+        "--trials",
+        type=int,
+        default=None,
+        metavar="N",
+        help="how many strategy variants you tried (required in check mode)",
+    )
+    watch.add_argument(
+        "--search-space",
+        default=None,
+        metavar="TEXT",
+        help="one-line description of the search (required in check mode)",
+    )
+    watch.add_argument(
+        "--minimum-effect",
+        type=float,
+        default=None,
+        metavar="X",
+        help="smallest effect that would matter to you (check mode)",
+    )
+    watch.add_argument(
+        "--alpha",
+        type=float,
+        default=None,
+        metavar="A",
+        help="false-positive rate you accept (default 0.05)",
+    )
+    watch.add_argument(
+        "--once",
+        action="store_true",
+        help="run a single evaluation and exit",
+    )
+    watch.add_argument(
+        "--quiet",
+        action="store_true",
+        help="suppress heartbeat lines when re-check verdict is unchanged",
+    )
+    watch.add_argument(
+        "--yes",
+        action="store_true",
+        help="never ask questions: every answer must come from a flag",
+    )
     return parser
 
 
@@ -676,6 +897,24 @@ def main(argv=None) -> int:
             print(f"parapix review: {exc}", file=sys.stderr)
             return EXIT_INPUT
         return EXIT_OK
+    if args.command == "batch":
+        try:
+            return _run_batch(args)
+        except CliError as exc:
+            print(f"parapix batch: {exc}", file=sys.stderr)
+            return EXIT_INPUT
+        except (ValueError, OSError) as exc:
+            print(f"parapix batch: {exc}", file=sys.stderr)
+            return EXIT_INPUT
+    if args.command == "watch":
+        try:
+            return _run_watch(args)
+        except CliError as exc:
+            print(f"parapix watch: {exc}", file=sys.stderr)
+            return EXIT_INPUT
+        except (ValueError, OSError) as exc:
+            print(f"parapix watch: {exc}", file=sys.stderr)
+            return EXIT_INPUT
     if args.command != "check":
         parser.print_help()
         return EXIT_INPUT
