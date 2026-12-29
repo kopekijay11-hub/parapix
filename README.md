@@ -50,7 +50,7 @@ State is a plain-language reading of evidence strength; PASS/FAIL is the prereg-
 
 - State: STRONG
 - Verdict (PASS/FAIL): PASS
-- prereg_hash: 3e100484aeb7410d715fb44006bb62edcc9bd0a0808da354a24b6670e89ab070
+- prereg_hash: a7f422a07d3efd97a2600768f05031a6d6029a59c8792c21bfa487e5d6f83b0b
 - git_sha: None
 - threshold_version: 1.2.0
 - warnings: []
@@ -68,33 +68,33 @@ Threshold table (PLAIN_VERDICT_VERSION=1.2.0):
 - (none)
 
 ## Details
-- estimate: 0.935983418503967
-- ci_low: 0.7951623274721439
-- ci_high: 1.1027527315666137
+- estimate: 1.0779454410608384
+- ci_low: 0.9483986221780197
+- ci_high: 1.2221936824168023
 - ci_level: 0.95
 - n_obs: 300
 - corrected_p: 0.0
-- mde: 0.1922032709079173
+- mde: 0.17921310313025515
 - p_method: deflated_sharpe
 - p_raw: None
-- sr_raw: 0.9853023759211563
+- sr_raw: 1.1272643984780277
 - sr0: 0.04931895741718929
 - dsr: 1.0
-- ci_raw_low: 0.8444812848893332
-- ci_raw_high: 1.152071688983803
+- ci_raw_low: 0.997717579595209
+- ci_raw_high: 1.2715126398339915
 - trial_sr_std: 0.05783149319662402
 - trial_sr_rule: null_theoretical
-- skew: -0.3651961337705693
-- kurtosis: 2.7583476970112786
+- skew: 0.0883144365731161
+- kurtosis: 3.054915110904961
 - warnings: ()
-- data_fingerprint: 15ceaa57d13a374763adbd63d97b350dec5dadee909453bbd528c84aaf24eaf1
-- parapix_version: 0.6.0
+- data_fingerprint: 5eab99a2390665e1a73bb95343f10b517ff46f6feb5c65e30c8092c03ef2b985
+- parapix_version: 0.7.0
 - prereg.alpha: 0.05
 - prereg.minimum_effect: 0.05
 
 Recorded settings (what went into the preregistration):
-  run_id: returns-20261216T214330Z
-  created_utc: 2026-12-16T21:43:30Z
+  run_id: returns-20261229T213545Z
+  created_utc: 2026-12-29T21:35:45Z
   metric: sharpe
   column: 0
   alpha: 0.05 (default; pass --alpha to change)
@@ -103,7 +103,7 @@ Recorded settings (what went into the preregistration):
   search_space: '3 moving-average windows' (answered at the prompt)
   seeds: data=20261216, permutation=20261217, split=20261218 (fixed defaults)
   bars: ci_level=0.95
-  code_version: parapix_version='0.6.0', git_sha=None, dirty=None (git sha and dirty are not determinable from an installed package)
+  code_version: parapix_version='0.7.0', git_sha=None, dirty=None (git sha and dirty are not determinable from an installed package)
   n_boot: 1999
 
 Reproduce this run non-interactively:

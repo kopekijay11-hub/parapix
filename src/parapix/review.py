@@ -760,7 +760,7 @@ def render_review(report: ReviewReport) -> str:
     if not_surviving:
         for seg in not_surviving:
             lines.append(
-                f"  - {seg.family}={seg.label}: n={seg.n} (n={seg.n}), "
+                f"  - {seg.family}={seg.label}: n={seg.n}, "
                 f"mean pnl={seg.mean_pnl:.6g}, total pnl={seg.total_pnl:.6g}, "
                 f"win rate={seg.win_rate:.4g}, corrected p={_fmt(seg.corrected_p)} — "
                 "does not survive correction; do not build a rule on this segment"

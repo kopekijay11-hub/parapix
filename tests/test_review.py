@@ -383,5 +383,5 @@ def test_do_not_build_rules_section_names_non_survivors(tmp_path):
     section_d = section(out, "(d) Do not build rules on these", "(e) Reproduce")
     positive = [s for s in report.segments if s.tested and s.mean_pnl > 0]
     for seg in positive:
-        assert f"{seg.family}={seg.label}" in section_d
-        assert f"n={seg.n}" in section_d
+        assert f"  - {seg.family}={seg.label}: n={seg.n}, mean pnl=" in section_d
+        assert f"n={seg.n} (n={seg.n})" not in section_d
