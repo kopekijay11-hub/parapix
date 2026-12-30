@@ -1,4 +1,4 @@
-__version__ = "0.8.1"
+__version__ = "0.9.0"
 
 from .prereg import content_hash, data_fingerprint
 from .plain import (
@@ -9,6 +9,7 @@ from .plain import (
     plain_verdict,
     render,
 )
+from .reality import RealityCheckResult, reality_check
 
 __all__ = [
     "__version__",
@@ -20,4 +21,6 @@ __all__ = [
     "VerdictReport",
     "plain_verdict",
     "render",
+    "RealityCheckResult",
+    "reality_check",
 ]

@@ -21,6 +21,7 @@ from parapix.evaluate import evaluate_mean, evaluate_sharpe
 from parapix.fdr import bh_qvalues
 from parapix.plain import VerdictState, plain_verdict
 from parapix.prereg import PreReg, validate as validate_prereg
+from parapix.reality import reality_check as compute_reality_check
 from parapix.verdict import verdict
 
 MIN_ROWS = 10
@@ -68,6 +69,23 @@ class BatchRow:
     q_value: float | None = None
 
 
+@dataclass(frozen=True)
+class BatchRealityCheck:
+    """Joint White Reality Check / Hansen SPA result over aligned batch returns."""
+
+    evaluated: bool
+    skip_reason: str | None = None
+    n_candidates: int = 0
+    n_obs_aligned: int | None = None
+    alignment_rule: str = "common length truncation (first N observations)"
+    rc_p: float | None = None
+    spa_p: float | None = None
+    best_file: str | None = None
+    best_mean: float | None = None
+    n_boot: int | None = None
+    seed: int | None = None
+
+
 @dataclass
 class BatchReport:
     """Complete result of ``parapix batch <folder>``."""
@@ -83,6 +101,7 @@ class BatchReport:
     evaluated_count: int
     reproduce_command: str
     correction: str = "bonferroni"
+    reality_check: BatchRealityCheck | None = None
 
     def render(self) -> str:
         """Render the ranked evidence table, summary counts, and reproduce line."""
@@ -142,6 +161,31 @@ class BatchReport:
         lines.append("")
         summary_parts = [f"{s}: {self.counts.get(s, 0)}" for s in SUMMARY_STATES]
         lines.append(f"Summary by state ({len(self.rows)} total): " + ", ".join(summary_parts))
+        if self.reality_check is not None:
+            rc = self.reality_check
+            lines.append("")
+            if rc.evaluated:
+                assert rc.spa_p is not None and rc.rc_p is not None and rc.best_mean is not None
+                if rc.spa_p <= self.alpha:
+                    meaning = (
+                        f"joint test rejects the null at alpha={self.alpha:g}: "
+                        "the best candidate is unlikely to be pure data-snooping luck"
+                    )
+                else:
+                    meaning = (
+                        f"joint test does NOT reject the null at alpha={self.alpha:g}: "
+                        f"the best-of-{rc.n_candidates} result is consistent with data-snooping luck"
+                    )
+                lines.append("Joint Reality Check / SPA (best-of-N across aligned folder returns):")
+                lines.append(f"  alignment: {rc.alignment_rule} ({rc.n_candidates} candidates)")
+                lines.append(f"  best candidate: {rc.best_file} (mean={rc.best_mean:.6g})")
+                lines.append(
+                    f"  White's Reality Check p = {rc.rc_p:.6g} | Hansen's SPA p = {rc.spa_p:.6g} "
+                    f"(n_boot={rc.n_boot}, seed={rc.seed})"
+                )
+                lines.append(f"  plain meaning: {meaning}")
+            else:
+                lines.append(f"Joint Reality Check / SPA: {rc.skip_reason}")
         lines.append("")
         lines.append("Reproduce this run non-interactively:")
         lines.append(f"  {self.reproduce_command}")
@@ -186,6 +230,7 @@ def _reproduce_command(
     alpha: float,
     metric: str,
     correction: str = "bonferroni",
+    reality_check: bool = False,
 ) -> str:
     parts = [
         "parapix",
@@ -204,6 +249,8 @@ def _reproduce_command(
     ]
     if correction != "bonferroni":
         parts.extend(["--correction", correction])
+    if reality_check:
+        parts.append("--reality-check")
     parts.append("--yes")
     return " ".join(parts)
 
@@ -223,6 +270,7 @@ def run_batch(
     alpha: float = DEFAULT_ALPHA,
     metric: str = "sharpe",
     correction: str = "bonferroni",
+    reality_check: bool = False,
     now: datetime | None = None,
 ) -> BatchReport:
     """Evaluate every ``*.csv`` in ``folder`` (non-recursive) and rank results."""
@@ -254,6 +302,7 @@ def run_batch(
     eval_now = now or datetime.now(timezone.utc)
     rows: list[BatchRow] = []
     eval_records: list[tuple[int, PreReg, object]] = []
+    loaded_series: list[tuple[str, object]] = []
     evaluated_count = 0
 
     for csv_path in csv_files:
@@ -296,6 +345,7 @@ def run_batch(
                 )
             )
             eval_records.append((row_idx, prereg, results))
+            loaded_series.append((csv_path.name, values))
             evaluated_count += 1
         except (BatchError, CsvLoadError, ValueError, OSError) as exc:
             rows.append(
@@ -339,6 +389,56 @@ def run_batch(
     for row in rows:
         counts[row.state] = counts.get(row.state, 0) + 1
 
+    rc_summary: BatchRealityCheck | None = None
+    if reality_check:
+        if len(loaded_series) < 2:
+            rc_summary = BatchRealityCheck(
+                evaluated=False,
+                skip_reason=(
+                    "skipped: need at least 2 valid return series for joint reality check "
+                    f"(got {len(loaded_series)})"
+                ),
+                n_candidates=len(loaded_series),
+            )
+        else:
+            import numpy as np
+
+            lengths = [len(v) for _, v in loaded_series]
+            min_len = min(lengths)
+            max_len = max(lengths)
+            if min_len < MIN_ROWS:
+                rc_summary = BatchRealityCheck(
+                    evaluated=False,
+                    skip_reason=(
+                        f"skipped: shortest aligned series has {min_len} observations "
+                        f"(minimum {MIN_ROWS} required)"
+                    ),
+                    n_candidates=len(loaded_series),
+                    n_obs_aligned=min_len,
+                )
+            else:
+                aligned = np.column_stack([v[:min_len] for _, v in loaded_series])
+                rc_res = compute_reality_check(
+                    aligned,
+                    n_boot=N_BOOT,
+                    seed=DEFAULT_SEEDS["permutation"],
+                )
+                trunc_note = (
+                    f" (truncated from max {max_len})" if min_len != max_len else ""
+                )
+                rc_summary = BatchRealityCheck(
+                    evaluated=True,
+                    n_candidates=len(loaded_series),
+                    n_obs_aligned=min_len,
+                    alignment_rule=f"common length truncation to first {min_len} observations{trunc_note}",
+                    rc_p=rc_res.rc_p,
+                    spa_p=rc_res.spa_p,
+                    best_file=loaded_series[rc_res.best_index][0],
+                    best_mean=rc_res.best_mean,
+                    n_boot=rc_res.n_boot,
+                    seed=rc_res.seed,
+                )
+
     return BatchReport(
         folder=folder_path,
         metric=metric,
@@ -357,6 +457,8 @@ def run_batch(
             alpha=alpha,
             metric=metric,
             correction=correction,
+            reality_check=reality_check,
         ),
         correction=correction,
+        reality_check=rc_summary,
     )

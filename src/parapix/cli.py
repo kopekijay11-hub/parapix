@@ -456,6 +456,7 @@ def _run_batch(args) -> int:
             alpha=alpha,
             metric=args.metric,
             correction=args.correction,
+            reality_check=args.reality_check,
         )
     except BatchError as exc:
         raise CliError(str(exc)) from None
@@ -741,6 +742,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="multiple-testing correction across files: bonferroni (default, FWER) or bh (Benjamini-Hochberg FDR)",
     )
     batch.add_argument(
+        "--reality-check",
+        action="store_true",
+        help="run joint White Reality Check and Hansen SPA test over aligned folder returns",
+    )
+    batch.add_argument(
         "--yes",
         action="store_true",
         help="never ask questions: every answer must come from a flag",
@@ -825,7 +831,67 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="emit JSONL (one JSON object per line, schema_version 1.0) to stdout",
     )
+    stamp = sub.add_parser(
+        "stamp",
+        help="compute SHA-256 stamp for a file, or verify an existing stamp",
+        description=(
+            "Compute SHA-256 of <file> and write <file>.stamp.json, or verify "
+            "an existing stamp with --verify. Optional --ots submits the digest "
+            "to an OpenTimestamps calendar over HTTPS (never called by default)."
+        ),
+    )
+    stamp.add_argument("file", help="file to stamp or verify")
+    stamp.add_argument(
+        "--verify",
+        action="store_true",
+        help="verify <file> against <file>.stamp.json",
+    )
+    stamp.add_argument(
+        "--ots",
+        action="store_true",
+        help="submit SHA-256 digest to OpenTimestamps calendar over HTTPS",
+    )
     return parser
+
+
+def _run_stamp(args) -> int:
+    from parapix.stamp import StampError, create_stamp, verify_stamp
+
+    if args.verify and args.ots:
+        raise CliError("--verify and --ots cannot be used together")
+    try:
+        if args.verify:
+            res = verify_stamp(args.file)
+            if res.matched:
+                utc_note = f", stamped: {res.utc}" if res.utc else ""
+                print(
+                    f"VERIFIED: {res.file} matches {res.stamp_path} "
+                    f"(sha256: {res.actual_sha256}{utc_note})"
+                )
+                return EXIT_OK
+            print(
+                f"MISMATCH: {res.file} does NOT match {res.stamp_path} "
+                f"(expected: {res.expected_sha256}, got: {res.actual_sha256})"
+            )
+            return EXIT_INPUT
+        rec = create_stamp(args.file, ots=args.ots)
+    except StampError as exc:
+        raise CliError(str(exc)) from None
+
+    print(f"Stamped: {args.file}")
+    print(f"  stamp_file: {rec.stamp_path}")
+    print(f"  sha256: {rec.sha256}")
+    print(f"  utc: {rec.utc}")
+    print(f"  parapix_version: {rec.parapix_version}")
+    if args.ots:
+        if rec.ots_proof_path is not None:
+            print(f"  ots_proof: {rec.ots_proof_path}")
+        else:
+            print(
+                f"  ots: FAILED ({rec.ots_error}); local stamp was still written",
+                file=sys.stderr,
+            )
+    return EXIT_OK
 
 
 def main(argv=None) -> int:
@@ -864,6 +930,15 @@ def main(argv=None) -> int:
             return EXIT_INPUT
         except (ValueError, OSError) as exc:
             print(f"parapix watch: {exc}", file=sys.stderr)
+            return EXIT_INPUT
+    if args.command == "stamp":
+        try:
+            return _run_stamp(args)
+        except CliError as exc:
+            print(f"parapix stamp: {exc}", file=sys.stderr)
+            return EXIT_INPUT
+        except (ValueError, OSError) as exc:
+            print(f"parapix stamp: {exc}", file=sys.stderr)
             return EXIT_INPUT
     if args.command != "check":
         parser.print_help()

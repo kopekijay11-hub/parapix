@@ -186,7 +186,7 @@ def build_batch_json(report: Any) -> dict[str, Any]:
             item["q_value"] = _num(r.q_value)
         rows.append(item)
 
-    return {
+    payload: dict[str, Any] = {
         "schema_version": JSON_SCHEMA_VERSION,
         "command": "batch",
         "parapix_version": __version__,
@@ -212,3 +212,19 @@ def build_batch_json(report: Any) -> dict[str, Any]:
         "rows": rows,
         "reproduce_command": report.reproduce_command,
     }
+    if getattr(report, "reality_check", None) is not None:
+        rc = report.reality_check
+        payload["reality_check"] = {
+            "evaluated": rc.evaluated,
+            "skip_reason": rc.skip_reason,
+            "alignment_rule": rc.alignment_rule,
+            "n_candidates": rc.n_candidates,
+            "n_obs_aligned": rc.n_obs_aligned,
+            "best_file": rc.best_file,
+            "best_mean": _num(rc.best_mean),
+            "rc_p": _num(rc.rc_p),
+            "spa_p": _num(rc.spa_p),
+            "n_boot": rc.n_boot,
+            "seed": rc.seed,
+        }
+    return payload

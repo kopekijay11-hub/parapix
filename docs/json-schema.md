@@ -30,7 +30,7 @@ All four CLI front doors (`check`, `review`, `batch`, `watch`) accept `--json`.
 
 - **`check`**: adds `file`, `metric`, `p_raw`, `p_method`, `estimate`, `ci_low`, `ci_high`, `ci_level`, `mde`, `prereg_hash`, `run_id`.
 - **`review`**: adds `file`, `p_raw`, `mean_pnl`, `total_pnl`, `win_rate`, `correction` (`"bonferroni"` or `"bh"`), `correction_note`, `q_value` (when `correction == "bh"`), `skipped_families[]`, `segments[]`, and `segment_tables` (`tested`, `insufficient_data`, `where_evidence_is`, `where_you_bleed`, `do_not_build_rules`).
-- **`batch`**: adds `folder`, `metric`, `correction` (`"bonferroni"` or `"bh"`), `correction_note`, `evaluated_count`, `counts`, and `rows[]` (each row has `file`, `n_obs`, `plain_state`, `pass_fail`, `corrected_p`, optional `q_value` in `bh` mode, `warnings_count`, `error`).
+- **`batch`**: adds `folder`, `metric`, `correction` (`"bonferroni"` or `"bh"`), `correction_note`, `evaluated_count`, `counts`, `rows[]` (each row has `file`, `n_obs`, `plain_state`, `pass_fail`, `corrected_p`, optional `q_value` in `bh` mode, `warnings_count`, `error`), and optional `reality_check` (present when `--reality-check` is passed: `evaluated`, `skip_reason`, `alignment_rule`, `n_candidates`, `n_obs_aligned`, `best_file`, `best_mean`, `rc_p`, `spa_p`, `n_boot`, `seed`).
 - **`watch`**: adds `event` (`"initial"` or `"verdict_changed"`), `timestamp` (UTC ISO-8601), `mode` (`"check"` or `"review"`), `file`, and on `"verdict_changed"` events `previous_state` and `previous_pass_fail`.
 
 ## Example payloads (from actual runs)

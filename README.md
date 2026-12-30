@@ -211,6 +211,55 @@ Reproduce this run non-interactively:
   parapix batch /tmp/tmpoajr78sb/candidates --trials 4 --search-space '4 candidate strategies' --minimum-effect 0.2 --alpha 0.05 --metric sharpe --yes
 ```
 
+## Reality Check (White RC & Hansen SPA)
+
+`parapix batch <folder> --reality-check` runs a joint best-of-N test across the folder's aligned return series using **White's (2000) Reality Check** and **Hansen's (2005) Superior Predictive Ability (SPA)** test with **Politis & Romano (1994) stationary bootstrap** resampling (available directly via `parapix.reality_check` / `RealityCheckResult`). Return series are aligned by common length truncation (first N observations across valid files); if fewer than 2 valid series or fewer than 10 aligned observations are available, the joint test prints a plain skip message and the batch still succeeds.
+
+Sample session (verbatim from an actual run on 4 null noise candidates):
+
+```
+$ parapix batch null_candidates --trials 4 --search-space "4 noise candidates" --reality-check --yes
+Parapix batch: /tmp/tmps_1rmonj/null_candidates
+Metric: sharpe | alpha: 0.05 | minimum_effect: 0.05
+Trials declared once for the batch: 4 (search_space='4 noise candidates'); per-file searching beyond this declaration is not corrected for.
+
+file        n_obs  state         PASS/FAIL  corrected_p  warnings
+----------  -----  ------------  ---------  -----------  --------
+cand_0.csv  250    UNDERPOWERED  FAIL       0.719581     0       
+cand_3.csv  250    UNDERPOWERED  FAIL       0.878662     0       
+cand_1.csv  250    UNDERPOWERED  FAIL       0.899839     0       
+cand_2.csv  250    UNDERPOWERED  FAIL       0.902944     0       
+
+Summary by state (4 total): STRONG: 0, PROMISING: 0, UNDERPOWERED: 4, NO_EVIDENCE: 0, INSUFFICIENT_DATA: 0, ERROR: 0
+
+Joint Reality Check / SPA (best-of-N across aligned folder returns):
+  alignment: common length truncation to first 250 observations (4 candidates)
+  best candidate: cand_0.csv (mean=0.00028022)
+  White's Reality Check p = 0.790895 | Hansen's SPA p = 0.782391 (n_boot=1999, seed=20261217)
+  plain meaning: joint test does NOT reject the null at alpha=0.05: the best-of-4 result is consistent with data-snooping luck
+
+Reproduce this run non-interactively:
+  parapix batch /tmp/tmps_1rmonj/null_candidates --trials 4 --search-space '4 noise candidates' --minimum-effect 0.05 --alpha 0.05 --metric sharpe --reality-check --yes
+```
+
+## Stamping: hash & optional OpenTimestamps
+
+`parapix stamp <file>` computes the SHA-256 digest of `<file>` and writes `<file>.stamp.json` containing `{file, sha256, utc, parapix_version}`. `parapix stamp <file> --verify` recomputes the digest and reports plainly whether `<file>` matches its stamp. Network is **never** touched by default; passing `--ots` explicitly submits the raw 32-byte digest to an OpenTimestamps calendar via stdlib HTTPS and writes `<file>.ots` (if the calendar request fails, the failure is reported and `<file>.stamp.json` is still written).
+
+Sample session (verbatim from an actual run):
+
+```
+$ parapix stamp prereg.json
+Stamped: /tmp/tmps_1rmonj/prereg.json
+  stamp_file: /tmp/tmps_1rmonj/prereg.json.stamp.json
+  sha256: b4ff704e2db5622bbfc1926ee84ef2478299789d700ef0191283d4e8b596c6ac
+  utc: 2026-12-30T05:25:04Z
+  parapix_version: 0.9.0
+
+$ parapix stamp prereg.json --verify
+VERIFIED: /tmp/tmps_1rmonj/prereg.json matches /tmp/tmps_1rmonj/prereg.json.stamp.json (sha256: b4ff704e2db5622bbfc1926ee84ef2478299789d700ef0191283d4e8b596c6ac, stamped: 2026-12-30T05:25:04Z)
+```
+
 ## Watch: re-grade as data lands
 
 `parapix watch <file>` polls a CSV file's `mtime` and `size` every `--interval` seconds (default `60`, minimum `5`) using stdlib polling — no daemonizing, no background service, no network. It auto-detects `review` (when a `pnl` header column is present) or `check` unless `--mode` is given, supports `--metric {sharpe,mean}` in `check` mode (default `sharpe`; passing `--metric` in `review` mode is a plain error with exit code 2), prints the full verdict summary on the first run, and prints a timestamped line on re-checks only when the plain verdict state or `PASS/FAIL` changes (or a quiet heartbeat stating the metric unless `--quiet`). Use `--once` for a single evaluation. Parapix judges what it is fed; it never searches for or recommends picks.
@@ -373,6 +422,8 @@ Top-level exports (`parapix/__init__.py`), one line each:
 - `data_fingerprint(returns)` — SHA-256 over the observation count and the float64 bytes of the returns array; identifies the data without storing it.
 - `VerdictState` (`parapix.plain`) — the plain-language states: STRONG, PROMISING, NO_EVIDENCE, UNDERPOWERED, INSUFFICIENT_DATA.
 - `VerdictReport` (`parapix.plain`) — dataclass returned by `render_report()`: state, verdict, reasons, prereg_hash, git_sha, warnings, threshold_version, rendered.
+- `reality_check(candidates, benchmark=None, ...)` (`parapix.reality`) — White (2000) Reality Check and Hansen (2005) SPA joint test with Politis & Romano (1994) stationary bootstrap.
+- `RealityCheckResult` (`parapix.reality`) — frozen dataclass holding `rc_p`, `spa_p`, `rc_stat`, `spa_stat`, `best_index`, `best_mean`, `n_obs`, `n_candidates`, `n_boot`, `block_length`, and `seed`.
 
 ## WO-003b Phase B: Sharpe CI Under Dependence — Coverage Reconciliation
 

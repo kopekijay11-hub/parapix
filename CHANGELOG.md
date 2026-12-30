@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 — 2026-12-30
+
+### Added
+- **White (2000) Reality Check & Hansen (2005) SPA (`src/parapix/reality.py`, WO-037)**: joint best-of-N test against zero or a supplied benchmark series using Politis & Romano (1994) stationary bootstrap resampling, deterministic given `seed`. Exported as `reality_check` and `RealityCheckResult` in `parapix`.
+- **`parapix batch --reality-check` (WO-037)**: appends joint RC/SPA p-values over the folder's aligned returns (common length truncation, stated in output; skips plainly if misaligned/insufficient while still succeeding) and includes `reality_check` in `--json` output.
+- **`parapix stamp <file>` (`src/parapix/stamp.py`, WO-037)**: computes SHA-256 and writes `<file>.stamp.json` (`{file, sha256, utc, parapix_version}`); `--verify` checks the file against its stamp; optional `--ots` submits the digest to an OpenTimestamps calendar via stdlib HTTPS only when explicitly requested (network never called by default; failure reported while still writing `<file>.stamp.json`).
+- **Tests & docs**: added `tests/test_reality.py`, `tests/test_batch_reality.py`, and `tests/test_stamp.py`; documented Reality Check and Stamping in `README.md`, updated `docs/threat-model.md` (wired vs documented), and documented `reality_check` in `docs/json-schema.md`.
+
+### Changed
+- Version bump 0.8.1 → 0.9.0 (`pyproject.toml`, `src/parapix/__init__.py`, `src/parapix/evaluate.py` fallback). Additive only: default paths unchanged; pinned math files (`sim.py`, `dsr.py`, `permtest.py`, `bootstrap.py`) untouched.
+
 ## 0.8.1 — 2026-12-29
 
 ### Added
