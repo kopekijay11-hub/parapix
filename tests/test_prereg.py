@@ -114,3 +114,42 @@ def test_precedence_pass():
         subprocess.run(["git", "-C", repo, "add", "res.json"], check=True)
         subprocess.run(["git", "-C", repo, "commit", "-m", "res"], check=True, env=env2, capture_output=True)
         check_prereg_precedes_results("pre.json", "res.json", repo)
+
+
+@pytest.mark.parametrize(
+    "field,value,match",
+    [
+        ("n_trials", True, "n_trials"),
+        ("n_trials", False, "n_trials"),
+        ("n_candidates_tried", True, "n_candidates_tried"),
+        ("alpha", True, "alpha"),
+        ("alpha", False, "alpha"),
+        ("minimum_effect", True, "minimum_effect"),
+        ("minimum_effect", False, "minimum_effect"),
+        ("bars", {"ci_level": True}, "ci_level"),
+        ("bars", {"ci_level": False}, "ci_level"),
+        ("seeds", {"data": True, "permutation": 2, "split": 3}, "data"),
+        ("seeds", {"data": 1, "permutation": False, "split": 3}, "permutation"),
+        ("seeds", {"data": 1, "permutation": 2, "split": True}, "split"),
+    ],
+)
+def test_validate_rejects_bool_where_number_expected(field, value, match):
+    with pytest.raises(ValueError, match=match):
+        validate(make_prereg(**{field: value}))
+
+
+def test_from_json_validates_payload():
+    payload = json.loads(to_json(make_prereg()))
+    payload["n_trials"] = True
+    with pytest.raises(ValueError, match="n_trials"):
+        from_json(json.dumps(payload))
+
+    payload2 = json.loads(to_json(make_prereg()))
+    payload2["alpha"] = 1.5
+    with pytest.raises(ValueError, match="alpha"):
+        from_json(json.dumps(payload2))
+
+    payload3 = json.loads(to_json(make_prereg()))
+    payload3["seeds"]["data"] = False
+    with pytest.raises(ValueError, match="data"):
+        from_json(json.dumps(payload3))

@@ -8,16 +8,14 @@ and corrected p-value, and continues past individual file failures.
 
 from __future__ import annotations
 
-import csv
-import io
 import math
 import shlex
-import statistics
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from parapix import __version__
+from parapix.csv_loader import CsvLoadError, load_returns_csv
 from parapix.evaluate import evaluate_mean, evaluate_sharpe
 from parapix.plain import VerdictState, plain_verdict
 from parapix.prereg import PreReg, validate as validate_prereg
@@ -133,76 +131,6 @@ class BatchReport:
         return "\n".join(lines) + "\n"
 
 
-def _as_number(cell: str) -> float | None:
-    try:
-        value = float(cell)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(value):
-        return None
-    return value
-
-
-def _is_header(row: list[str]) -> bool:
-    return not all(_as_number(cell) is not None for cell in row)
-
-
-def load_returns_csv(path: Path) -> list[float]:
-    """Load per-period decimal returns from the first numeric column of a CSV."""
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except OSError as exc:
-        raise BatchError(f"cannot read {path.name}: {exc.strerror or exc}") from None
-    except UnicodeDecodeError:
-        raise BatchError(f"cannot read {path.name}: it is not a UTF-8 text file") from None
-
-    rows = [row for row in csv.reader(io.StringIO(text)) if any(c.strip() for c in row)]
-    if not rows:
-        raise BatchError(f"{path.name} is empty: expected a CSV with one row per period of returns")
-
-    header = rows[0] if _is_header(rows[0]) else None
-    data = rows[1:] if header is not None else rows
-    width = len(header) if header is not None else len(data[0])
-    if width == 0:
-        raise BatchError(f"{path.name} has no columns")
-    if not data:
-        raise BatchError(f"{path.name} has a header but no data rows")
-    for i, row in enumerate(data, start=1):
-        if len(row) != width:
-            raise BatchError(
-                f"{path.name}: data row {i} has {len(row)} field(s) but the table has {width}"
-            )
-
-    col_idx = None
-    for j in range(width):
-        if all(_as_number(row[j]) is not None for row in data):
-            col_idx = j
-            break
-    if col_idx is None:
-        raise BatchError(f"{path.name}: no column is numeric in every row")
-
-    values: list[float] = []
-    for row in data:
-        val = _as_number(row[col_idx])
-        if val is None:
-            raise BatchError(f"{path.name}: non-numeric value in column {col_idx}")
-        values.append(val)
-
-    if len(values) < MIN_ROWS:
-        raise BatchError(
-            f"{path.name}: only {len(values)} row(s) of returns; at least {MIN_ROWS} "
-            "are needed for an honest verdict"
-        )
-
-    median_abs = statistics.median(abs(v) for v in values)
-    if median_abs > PERCENT_MEDIAN_ABS:
-        raise BatchError(
-            f"{path.name}: values look like percentages (median |value| = {median_abs:g}); "
-            "batch expects decimal returns"
-        )
-    return values
-
-
 def _make_prereg(
     path: Path,
     *,
@@ -307,7 +235,15 @@ def run_batch(
 
     for csv_path in csv_files:
         try:
-            values = load_returns_csv(csv_path)
+            values = load_returns_csv(
+                csv_path,
+                quiet=True,
+                label=csv_path.name,
+                percent_error=(
+                    "{display}: values look like percentages (median |value| = {median_abs:g}); "
+                    "batch expects decimal returns"
+                ),
+            ).values
             prereg = _make_prereg(
                 csv_path,
                 metric=metric,
@@ -336,7 +272,7 @@ def run_batch(
                 )
             )
             evaluated_count += 1
-        except (BatchError, ValueError, OSError) as exc:
+        except (BatchError, CsvLoadError, ValueError, OSError) as exc:
             rows.append(
                 BatchRow(
                     name=csv_path.name,

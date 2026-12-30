@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.1 — 2026-12-29
+
+### Added
+- **`parapix watch --metric {sharpe,mean}` (WO-034)**: `check` mode now supports `--metric {sharpe,mean}` (default `sharpe`), stating the metric on check summaries and heartbeat/verdict-change lines. Passing `--metric` in `review` mode exits with a plain-English error (exit 2).
+- **`src/parapix/__main__.py` (WO-034)**: enables `python -m parapix` (delegates to `parapix.cli:main`).
+
+### Fixed
+- **Audit follow-ups from WO-033 (now shipping in 0.7.1)**: fixed duplicate `n=` in `review.py` segment output and refreshed the `README.md` `check` sample session.
+- **Prereg validation hardening (WO-034)**: `prereg.validate()` now rejects `bool` values wherever `int` or `float` is expected (`n_trials`, `n_candidates_tried`, `alpha`, `minimum_effect`, `bars.ci_level`, and `seeds` values), and `prereg.from_json()` runs `validate()` and raises `ValueError` naming the defect on invalid payloads.
+
+### Changed
+- **Shared CSV loader (WO-034)**: extracted `load_returns_csv` into `src/parapix/csv_loader.py` so `cli.py`, `batch.py`, and `watch.py` share one implementation with no duplicate CSV loader.
+- **SPDX license metadata (WO-034)**: added `license = "MIT"` in `pyproject.toml` (`License-Expression: MIT` in wheel `METADATA`).
+- Version bump 0.7.0 → 0.7.1 (`pyproject.toml`, `src/parapix/__init__.py`, `src/parapix/evaluate.py` fallback). Additive/hardening only: no math change, no change to `check`/`review`/`batch` default behavior; pinned math files (`sim.py`, `dsr.py`, `permtest.py`, `bootstrap.py`) untouched.
+
 ## 0.7.0 — 2026-12-29
 
 ### Added

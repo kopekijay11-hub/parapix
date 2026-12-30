@@ -9,16 +9,14 @@ test, seed, or library behavior.
 from __future__ import annotations
 
 import argparse
-import csv
-import io
 import math
 import shlex
-import statistics
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from parapix import __version__
+from parapix.csv_loader import CsvLoadError, load_returns_csv
 from parapix.evaluate import evaluate_mean, evaluate_sharpe
 from parapix.plain import VerdictState, plain_verdict, render
 from parapix.prereg import PreReg, validate as validate_prereg
@@ -139,134 +137,6 @@ def _ask_minimum_effect(metric: str) -> tuple[float, str]:
         return value, "answered at the prompt"
 
 
-def _read_rows(path: Path) -> list[list[str]]:
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except OSError as exc:
-        raise CliError(f"cannot read {path}: {exc.strerror or exc}") from None
-    except UnicodeDecodeError:
-        raise CliError(f"cannot read {path}: it is not a UTF-8 text file") from None
-    rows = [row for row in csv.reader(io.StringIO(text)) if any(c.strip() for c in row)]
-    if not rows:
-        raise CliError(f"{path} is empty: expected a CSV with one row per period of returns")
-    return rows
-
-
-def _as_number(cell: str):
-    try:
-        value = float(cell)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(value):
-        return None
-    return value
-
-
-def _is_header(row: list[str]) -> bool:
-    return not all(_as_number(cell) is not None for cell in row)
-
-
-def _choose_column(path: Path, column, names, data, width: int) -> int:
-    if column is None:
-        for j in range(width):
-            if all(_as_number(row[j]) is not None for row in data):
-                label = f" ('{names[j]}')" if names is not None else ""
-                print(f"Using column {j}{label}: the first column that is numeric in every row.")
-                return j
-        for i, row in enumerate(data, start=1):
-            for j, cell in enumerate(row):
-                if _as_number(cell) is None:
-                    raise CliError(
-                        f"{path}: no column is numeric in every row; for example "
-                        f"data row {i}, column {j} is {cell!r}"
-                    )
-        raise CliError(f"{path}: no numeric column found")
-
-    try:
-        index = int(column)
-    except ValueError:
-        index = None
-    if index is not None:
-        if not (0 <= index < width):
-            raise CliError(
-                f"--column {index} is out of range: this table has {width} "
-                f"column(s), numbered 0 to {width - 1}"
-            )
-        return index
-    if names is None:
-        raise CliError(
-            f"--column {column!r} is a name, but this CSV has no header row; "
-            "use a 0-based number instead"
-        )
-    if column not in names:
-        raise CliError(f"--column {column!r} not found; available columns: {', '.join(names)}")
-    return names.index(column)
-
-
-def _load_returns(path: Path, column, percent: bool, no_percent: bool, interactive: bool):
-    rows = _read_rows(path)
-    header = rows[0] if _is_header(rows[0]) else None
-    data = rows[1:] if header is not None else rows
-    names = header if header is not None else None
-    width = len(names) if names is not None else len(data[0])
-    if width == 0:
-        raise CliError(f"{path} has no columns")
-    if not data:
-        raise CliError(f"{path} has a header but no data rows")
-    for i, row in enumerate(data, start=1):
-        if len(row) != width:
-            raise CliError(
-                f"{path}: data row {i} has {len(row)} field(s) but the table has "
-                f"{width}; is a comma missing?"
-            )
-
-    index = _choose_column(path, column, names, data, width)
-    values = []
-    for i, row in enumerate(data, start=1):
-        cell = row[index]
-        value = _as_number(cell)
-        if value is None:
-            where = f"column {index}" + (f" ('{names[index]}')" if names is not None else "")
-            raise CliError(
-                f"{path}: data row {i}, {where} is {cell!r}, which is not a number"
-            )
-        values.append(value)
-    if len(values) < MIN_ROWS:
-        raise CliError(
-            f"{path}: only {len(values)} row(s) of returns; at least {MIN_ROWS} "
-            "are needed for an honest verdict"
-        )
-
-    median_abs = statistics.median(abs(v) for v in values)
-    looks_percent = median_abs > PERCENT_MEDIAN_ABS
-    scaled = False
-    if percent:
-        values = [v / 100.0 for v in values]
-        scaled = True
-        print(f"Note: --percent given; divided every value by 100 (median |value| was {median_abs:g}).")
-    elif looks_percent:
-        print(
-            f"Note: these values look like percentages (median |value| = {median_abs:g}; "
-            "decimal returns are usually well below 0.5)."
-        )
-        if no_percent:
-            print("Kept them as decimals because --no-percent was given.")
-        elif interactive:
-            answer = input("Divide every value by 100 (treat them as percentages)? [y/N]: ").strip().lower()
-            if answer in ("y", "yes"):
-                values = [v / 100.0 for v in values]
-                scaled = True
-                print("Divided every value by 100.")
-            else:
-                print("Kept them as decimals: no rescaling applied.")
-        else:
-            raise CliError(
-                f"values look like percentages (median |value| = {median_abs:g}); "
-                "pass --percent to divide by 100, or --no-percent to keep them as decimals"
-            )
-    return values, index, scaled, looks_percent
-
-
 def _make_prereg(
     path: Path,
     *,
@@ -382,9 +252,17 @@ def _run_check(args) -> None:
     path = Path(args.csv)
     interactive = _is_interactive(args.yes)
 
-    values, column, scaled, looks_percent = _load_returns(
-        path, args.column, args.percent, args.no_percent, interactive
-    )
+    try:
+        values, column, scaled, looks_percent = load_returns_csv(
+            path,
+            column=args.column,
+            percent=args.percent,
+            no_percent=args.no_percent,
+            interactive=interactive,
+            quiet=False,
+        )
+    except CsvLoadError as exc:
+        raise CliError(str(exc)) from None
 
     if args.trials is None:
         if interactive:
@@ -589,8 +467,12 @@ def _run_watch(args) -> int:
         raise CliError(str(exc)) from None
 
     if resolved_mode == "check":
-        trials, search_space, minimum_effect, alpha = _resolve_honesty_args(args, "sharpe")
+        metric = "sharpe" if args.metric is None else args.metric
+        trials, search_space, minimum_effect, alpha = _resolve_honesty_args(args, metric)
     else:
+        if args.metric is not None:
+            raise CliError("--metric is only supported in check mode, not review mode")
+        metric = None
         trials = None
         search_space = None
         minimum_effect = None
@@ -600,6 +482,7 @@ def _run_watch(args) -> int:
             path,
             mode=resolved_mode,
             mode_reason=mode_reason,
+            metric=metric,
             interval=args.interval,
             trials=trials,
             search_space=search_space,
@@ -825,6 +708,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("check", "review"),
         default=None,
         help="evaluation mode (default: auto-detect from headers)",
+    )
+    watch.add_argument(
+        "--metric",
+        choices=("sharpe", "mean"),
+        default=None,
+        help="statistic to evaluate in check mode (default sharpe)",
     )
     watch.add_argument(
         "--interval",

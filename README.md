@@ -88,7 +88,7 @@ Threshold table (PLAIN_VERDICT_VERSION=1.2.0):
 - kurtosis: 3.054915110904961
 - warnings: ()
 - data_fingerprint: 5eab99a2390665e1a73bb95343f10b517ff46f6feb5c65e30c8092c03ef2b985
-- parapix_version: 0.7.0
+- parapix_version: 0.7.1
 - prereg.alpha: 0.05
 - prereg.minimum_effect: 0.05
 
@@ -103,7 +103,7 @@ Recorded settings (what went into the preregistration):
   search_space: '3 moving-average windows' (answered at the prompt)
   seeds: data=20261216, permutation=20261217, split=20261218 (fixed defaults)
   bars: ci_level=0.95
-  code_version: parapix_version='0.7.0', git_sha=None, dirty=None (git sha and dirty are not determinable from an installed package)
+  code_version: parapix_version='0.7.1', git_sha=None, dirty=None (git sha and dirty are not determinable from an installed package)
   n_boot: 1999
 
 Reproduce this run non-interactively:
@@ -213,7 +213,7 @@ Reproduce this run non-interactively:
 
 ## Watch: re-grade as data lands
 
-`parapix watch <file>` polls a CSV file's `mtime` and `size` every `--interval` seconds (default `60`, minimum `5`) using stdlib polling — no daemonizing, no background service, no network. It auto-detects `review` (when a `pnl` header column is present) or `check` unless `--mode` is given, prints the full verdict summary on the first run, and prints a timestamped line on re-checks only when the plain verdict state or `PASS/FAIL` changes (or a quiet heartbeat unless `--quiet`). Use `--once` for a single evaluation. Parapix judges what it is fed; it never searches for or recommends picks.
+`parapix watch <file>` polls a CSV file's `mtime` and `size` every `--interval` seconds (default `60`, minimum `5`) using stdlib polling — no daemonizing, no background service, no network. It auto-detects `review` (when a `pnl` header column is present) or `check` unless `--mode` is given, supports `--metric {sharpe,mean}` in `check` mode (default `sharpe`; passing `--metric` in `review` mode is a plain error with exit code 2), prints the full verdict summary on the first run, and prints a timestamped line on re-checks only when the plain verdict state or `PASS/FAIL` changes (or a quiet heartbeat stating the metric unless `--quiet`). Use `--once` for a single evaluation. Parapix judges what it is fed; it never searches for or recommends picks.
 
 Sample session (verbatim from an actual `--once` run):
 

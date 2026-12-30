@@ -231,3 +231,72 @@ def test_watch_unreadable_file_resilience(tmp_path):
     error_lines = [line for line in emitted if "error:" in line]
     assert len(error_lines) == 1
     assert "keeping watch" in error_lines[0]
+
+
+def test_watch_check_mode_mean_metric(tmp_path, capsys):
+    path = tmp_path / "returns.csv"
+    write_returns_csv(path, gauss_values(n=150, mu=0.01, sigma=0.01))
+
+    rc = cli.main(
+        [
+            "watch",
+            str(path),
+            "--once",
+            "--metric",
+            "mean",
+            "--trials",
+            "2",
+            "--search-space",
+            "two variants",
+            "--yes",
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "Metric: mean" in out
+    assert "Plain verdict: STRONG" in out
+
+
+def test_watch_check_mode_heartbeat_states_metric(tmp_path):
+    path = tmp_path / "returns.csv"
+    write_returns_csv(path, gauss_values(n=150, mu=0.01, sigma=0.01, seed=1))
+    base_time = 1_700_000_000
+    os.utime(path, (base_time, base_time))
+
+    emitted: list[str] = []
+    poll_step = {"n": 0}
+
+    def fake_sleep(_seconds: float) -> None:
+        poll_step["n"] += 1
+        if poll_step["n"] == 1:
+            os.utime(path, (base_time + 10, base_time + 10))
+        else:
+            raise KeyboardInterrupt
+
+    runs, changes = watch_file(
+        path,
+        mode="check",
+        metric="mean",
+        interval=5.0,
+        trials=2,
+        search_space="two",
+        sleep_fn=fake_sleep,
+        clock_fn=lambda: datetime(2026, 12, 29, 12, 0, 0, tzinfo=timezone.utc),
+        emit=emitted.append,
+    )
+    assert runs == 2
+    assert changes == 0
+    heartbeat_lines = [line for line in emitted if "unchanged:" in line]
+    assert len(heartbeat_lines) == 1
+    assert "metric=mean" in heartbeat_lines[0]
+
+
+def test_watch_review_mode_rejects_metric(tmp_path, capsys):
+    path = tmp_path / "trades.csv"
+    write_trades_csv(path, [50.0 + (i % 5) for i in range(40)])
+
+    rc = cli.main(["watch", str(path), "--once", "--metric", "mean", "--yes"])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "--metric" in err
+    assert "check mode" in err

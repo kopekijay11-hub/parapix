@@ -33,7 +33,14 @@ def to_json(prereg):
 
 def from_json(text):
     d = json.loads(text)
-    return PreReg(**d)
+    if not isinstance(d, dict):
+        raise ValueError("prereg JSON must be an object")
+    try:
+        prereg = PreReg(**d)
+    except TypeError as exc:
+        raise ValueError(f"invalid prereg payload: {exc}") from None
+    validate(prereg)
+    return prereg
 
 
 def validate(prereg):
@@ -41,7 +48,12 @@ def validate(prereg):
         raise ValueError("hypothesis must be non-empty")
     if not isinstance(prereg.metric, str) or not prereg.metric.strip():
         raise ValueError("metric must be non-empty")
-    if not (0 < prereg.alpha < 1):
+    if (
+        isinstance(prereg.alpha, bool)
+        or not isinstance(prereg.alpha, (int, float))
+        or not math.isfinite(prereg.alpha)
+        or not (0 < prereg.alpha < 1)
+    ):
         raise ValueError("alpha must satisfy 0 < alpha < 1")
     if (
         not isinstance(prereg.minimum_effect, (int, float))
@@ -49,21 +61,37 @@ def validate(prereg):
         or not math.isfinite(prereg.minimum_effect)
     ):
         raise ValueError("minimum_effect must be a finite number")
-    if prereg.n_candidates_tried < 1:
+    if (
+        isinstance(prereg.n_candidates_tried, bool)
+        or not isinstance(prereg.n_candidates_tried, int)
+        or prereg.n_candidates_tried < 1
+    ):
         raise ValueError("n_candidates_tried must be >= 1")
-    if prereg.n_trials < 1:
+    if (
+        isinstance(prereg.n_trials, bool)
+        or not isinstance(prereg.n_trials, int)
+        or prereg.n_trials < 1
+    ):
         raise ValueError("n_trials must be >= 1")
     if not isinstance(prereg.seeds, dict):
         raise ValueError("seeds must be a dict")
     for k in ("data", "permutation", "split"):
-        if k not in prereg.seeds or not isinstance(prereg.seeds[k], int):
+        if (
+            k not in prereg.seeds
+            or isinstance(prereg.seeds[k], bool)
+            or not isinstance(prereg.seeds[k], int)
+        ):
             raise ValueError(f"seeds must contain int {k}")
     if not isinstance(prereg.bars, dict):
         raise ValueError("bars must be a dict")
     if "ci_level" not in prereg.bars:
         raise ValueError("bars must contain ci_level")
     ci_level = prereg.bars["ci_level"]
-    if not isinstance(ci_level, (int, float)) or isinstance(ci_level, bool):
+    if (
+        not isinstance(ci_level, (int, float))
+        or isinstance(ci_level, bool)
+        or not math.isfinite(ci_level)
+    ):
         raise ValueError("bars.ci_level must be a number")
     if not (0 < ci_level < 1):
         raise ValueError("bars.ci_level must satisfy 0 < ci_level < 1")

@@ -22,12 +22,11 @@ from parapix.batch import (
     DEFAULT_ALPHA,
     DEFAULT_MINIMUM_EFFECT,
     N_BOOT,
-    BatchError,
-    _as_number,
+    N_PERM,
     _make_prereg,
-    load_returns_csv,
 )
-from parapix.evaluate import evaluate_sharpe
+from parapix.csv_loader import CsvLoadError, as_number, load_returns_csv
+from parapix.evaluate import evaluate_mean, evaluate_sharpe
 from parapix.plain import VerdictState, plain_verdict, render
 from parapix.prereg import validate as validate_prereg
 from parapix.review import _PNL_NAMES, ReviewError, _normalise, review_trades
@@ -67,7 +66,7 @@ def detect_mode(path: Path) -> tuple[str, str]:
         raise WatchError(f"{path} is empty; cannot auto-detect mode")
 
     first = rows[0]
-    has_header = not all(_as_number(cell) is not None for cell in first)
+    has_header = not all(as_number(cell) is not None for cell in first)
     if has_header and any(_normalise(cell) in _PNL_NAMES for cell in first):
         return "review", "auto-detected: review (pnl column found in header)"
     return "check", "auto-detected: check (no pnl column in header)"
@@ -76,6 +75,7 @@ def detect_mode(path: Path) -> tuple[str, str]:
 def _evaluate_check(
     path: Path,
     *,
+    metric: str,
     trials: int,
     search_space: str,
     minimum_effect: float,
@@ -83,13 +83,21 @@ def _evaluate_check(
     now: datetime,
 ) -> tuple[str, str, str, str]:
     try:
-        values = load_returns_csv(path)
-    except BatchError as exc:
+        values = load_returns_csv(
+            path,
+            quiet=True,
+            label=path.name,
+            percent_error=(
+                "{display}: values look like percentages (median |value| = {median_abs:g}); "
+                "batch expects decimal returns"
+            ),
+        ).values
+    except CsvLoadError as exc:
         raise WatchError(str(exc)) from None
 
     prereg = _make_prereg(
         path,
-        metric="sharpe",
+        metric=metric,
         minimum_effect=minimum_effect,
         alpha=alpha,
         trials=trials,
@@ -97,13 +105,18 @@ def _evaluate_check(
         now=now,
     )
     validate_prereg(prereg)
-    results = evaluate_sharpe(values, prereg, n_boot=N_BOOT)
+    if metric == "sharpe":
+        results = evaluate_sharpe(values, prereg, n_boot=N_BOOT)
+    else:
+        n_perm = max(N_PERM, int(math.ceil(trials / alpha)) + 1)
+        results = evaluate_mean(values, prereg, n_perm=n_perm, n_boot=N_BOOT)
     v = verdict(prereg, results)
     state = plain_verdict(prereg, results)
     report = render(prereg, results)
 
     lines = [
         f"Parapix watch (check): {path}",
+        f"Metric: {metric}",
         f"Plain verdict: {state.value} - {STATE_MEANING[state]}",
         f"PASS/FAIL: {v['verdict']}",
         "Reasons:",
@@ -113,7 +126,7 @@ def _evaluate_check(
         "",
         report.rstrip("\n"),
     ]
-    short_info = f"corrected_p={results.corrected_p:.6g}, n_obs={results.n_obs}"
+    short_info = f"metric={metric}, corrected_p={results.corrected_p:.6g}, n_obs={results.n_obs}"
     return state.value, v["verdict"], "\n".join(lines) + "\n", short_info
 
 
@@ -139,6 +152,7 @@ def watch_file(
     *,
     mode: str | None = None,
     mode_reason: str | None = None,
+    metric: str | None = None,
     interval: float = DEFAULT_INTERVAL,
     trials: int | None = None,
     search_space: str | None = None,
@@ -173,16 +187,26 @@ def watch_file(
         reason = mode_reason or f"flag --mode {mode}"
 
     if resolved_mode == "check":
+        resolved_metric = "sharpe" if metric is None else metric
+        if resolved_metric not in ("sharpe", "mean"):
+            raise WatchError(f"invalid --metric {resolved_metric!r}; expected 'sharpe' or 'mean'")
         if trials is None:
             raise WatchError("--trials is required in check mode")
         if trials < 1:
             raise WatchError("--trials must be at least 1")
         if search_space is None:
             raise WatchError("--search-space is required in check mode")
-        eff = DEFAULT_MINIMUM_EFFECT["sharpe"] if minimum_effect is None else float(minimum_effect)
+        eff = (
+            DEFAULT_MINIMUM_EFFECT[resolved_metric]
+            if minimum_effect is None
+            else float(minimum_effect)
+        )
         if not math.isfinite(eff) or eff < 0:
             raise WatchError("--minimum-effect must be finite and zero or positive")
     else:
+        if metric is not None:
+            raise WatchError("--metric is only supported in check mode, not review mode")
+        resolved_metric = "mean"
         eff = 0.0
 
     now_fn = clock_fn or (lambda: datetime.now(timezone.utc))
@@ -199,6 +223,7 @@ def watch_file(
         if resolved_mode == "check":
             return _evaluate_check(
                 path,
+                metric=resolved_metric,
                 trials=int(trials),  # type: ignore[arg-type]
                 search_space=str(search_space),
                 minimum_effect=eff,
