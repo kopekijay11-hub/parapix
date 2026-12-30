@@ -18,6 +18,12 @@ from pathlib import Path
 from parapix import __version__
 from parapix.csv_loader import CsvLoadError, load_returns_csv
 from parapix.evaluate import evaluate_mean, evaluate_sharpe
+from parapix.json_output import (
+    build_batch_json,
+    build_check_json,
+    build_review_json,
+    dumps_json,
+)
 from parapix.plain import VerdictState, plain_verdict, render
 from parapix.prereg import PreReg, validate as validate_prereg
 from parapix.verdict import verdict
@@ -250,7 +256,8 @@ def _settings_block(
 def _run_check(args) -> None:
     metric = args.metric
     path = Path(args.csv)
-    interactive = _is_interactive(args.yes)
+    json_mode = bool(getattr(args, "json", False))
+    interactive = _is_interactive(args.yes or json_mode)
 
     try:
         values, column, scaled, looks_percent = load_returns_csv(
@@ -259,7 +266,7 @@ def _run_check(args) -> None:
             percent=args.percent,
             no_percent=args.no_percent,
             interactive=interactive,
-            quiet=False,
+            quiet=json_mode,
         )
     except CsvLoadError as exc:
         raise CliError(str(exc)) from None
@@ -336,6 +343,30 @@ def _run_check(args) -> None:
 
     v = verdict(prereg, results)
     state = plain_verdict(prereg, results)
+    command = _reproduce_command(
+        path,
+        trials=trials,
+        search_space=search_space,
+        minimum_effect=minimum_effect,
+        alpha=alpha,
+        metric=metric,
+        column=column,
+        scaled=scaled,
+        looks_percent=looks_percent,
+    )
+    if json_mode:
+        payload = build_check_json(
+            path=str(path),
+            prereg=prereg,
+            results=results,
+            verdict_dict=v,
+            state=state,
+            column=column,
+            reproduce_command=command,
+        )
+        print(dumps_json(payload))
+        return
+
     report = render(prereg, results)
 
     print()
@@ -367,23 +398,12 @@ def _run_check(args) -> None:
     ):
         print(line)
     print()
-    command = _reproduce_command(
-        path,
-        trials=trials,
-        search_space=search_space,
-        minimum_effect=minimum_effect,
-        alpha=alpha,
-        metric=metric,
-        column=column,
-        scaled=scaled,
-        looks_percent=looks_percent,
-    )
     print("Reproduce this run non-interactively:")
     print(f"  {command}")
 
 
 def _resolve_honesty_args(args, metric: str) -> tuple[int, str, float, float]:
-    interactive = _is_interactive(args.yes)
+    interactive = _is_interactive(args.yes or bool(getattr(args, "json", False)))
     if args.trials is None:
         if interactive:
             trials = _ask_trials()
@@ -435,10 +455,14 @@ def _run_batch(args) -> int:
             minimum_effect=minimum_effect,
             alpha=alpha,
             metric=args.metric,
+            correction=args.correction,
         )
     except BatchError as exc:
         raise CliError(str(exc)) from None
-    print(report.render(), end="")
+    if args.json:
+        print(dumps_json(build_batch_json(report)))
+    else:
+        print(report.render(), end="")
     if report.evaluated_count == 0:
         print("parapix batch: no files could be evaluated", file=sys.stderr)
         return EXIT_INPUT
@@ -490,6 +514,7 @@ def _run_watch(args) -> int:
             alpha=alpha,
             once=args.once,
             quiet=args.quiet,
+            json_output=args.json,
         )
     except WatchError as exc:
         raise CliError(str(exc)) from None
@@ -511,8 +536,12 @@ def _run_review(args) -> None:
         direction_column=args.direction_column,
         time_column=args.time_column,
         exit_time_column=args.exit_time_column,
+        correction=args.correction,
     )
-    print(report.render(), end="")
+    if args.json:
+        print(dumps_json(build_review_json(report)))
+    else:
+        print(report.render(), end="")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -589,6 +618,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="never ask questions: every answer must come from a flag",
     )
+    check.add_argument(
+        "--json",
+        action="store_true",
+        help="emit a single JSON object (schema_version 1.0) to stdout",
+    )
     review = sub.add_parser(
         "review",
         help="audit a trade-history CSV and report where the evidence is",
@@ -642,9 +676,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="false-positive rate you accept (default 0.05)",
     )
     review.add_argument(
+        "--correction",
+        choices=("bonferroni", "bh"),
+        default="bonferroni",
+        help="multiple-testing correction: bonferroni (default, FWER) or bh (Benjamini-Hochberg FDR)",
+    )
+    review.add_argument(
         "--yes",
         action="store_true",
         help="never ask questions (review never prompts anyway; accepted for scripts)",
+    )
+    review.add_argument(
+        "--json",
+        action="store_true",
+        help="emit a single JSON object (schema_version 1.0) to stdout",
     )
     batch = sub.add_parser(
         "batch",
@@ -690,9 +735,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="what to test: the Sharpe ratio (default) or the mean return",
     )
     batch.add_argument(
+        "--correction",
+        choices=("bonferroni", "bh"),
+        default="bonferroni",
+        help="multiple-testing correction across files: bonferroni (default, FWER) or bh (Benjamini-Hochberg FDR)",
+    )
+    batch.add_argument(
         "--yes",
         action="store_true",
         help="never ask questions: every answer must come from a flag",
+    )
+    batch.add_argument(
+        "--json",
+        action="store_true",
+        help="emit a single JSON object (schema_version 1.0) to stdout",
     )
     watch = sub.add_parser(
         "watch",
@@ -763,6 +819,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--yes",
         action="store_true",
         help="never ask questions: every answer must come from a flag",
+    )
+    watch.add_argument(
+        "--json",
+        action="store_true",
+        help="emit JSONL (one JSON object per line, schema_version 1.0) to stdout",
     )
     return parser
 

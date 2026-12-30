@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 — 2026-12-29
+
+### Added
+- **`--json` machine-readable output (WO-035)**: added `--json` (`schema_version` `"1.0"`) to `check`, `review`, `batch`, and `watch` (`--once` and verdict-change JSONL lines). Diagnostics go to `stderr` so `stdout` stays pure JSON. Documented in [docs/json-schema.md](docs/json-schema.md) and `README.md`.
+- **Benjamini-Hochberg FDR correction (WO-035)**: added `bh_qvalues(pvalues)` in `src/parapix/fdr.py` (Benjamini & Hochberg 1995 step-up procedure with monotonicity, tie handling, and non-finite/out-of-range validation) and wired `--correction {bonferroni,bh}` (default `bonferroni`) into `review` and `batch`. BH mode reports q-values, applies state thresholds to `q`, and states plainly that BH controls FDR rather than FWER.
+- Tests: `tests/test_fdr.py`, `tests/test_json_output.py`, and `tests/test_bh_cli.py` covering BH textbook values, monotonicity, edge cases, planted-segment comparison, JSON schema parsing across all 4 commands, and JSONL watch events.
+
+### Changed
+- Version bump 0.7.1 → 0.8.0 (`pyproject.toml`, `src/parapix/__init__.py`, `src/parapix/evaluate.py` fallback). Additive only: default text output and Bonferroni behavior are unchanged; pinned math files (`sim.py`, `dsr.py`, `permtest.py`, `bootstrap.py`) untouched.
+
 ## 0.7.1 — 2026-12-29
 
 ### Added

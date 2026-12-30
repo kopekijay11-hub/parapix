@@ -240,6 +240,53 @@ State is a plain-language reading of evidence strength; PASS/FAIL is the prereg-
 - warnings: []
 ```
 
+## JSON output (`--json`)
+
+All four CLI front doors (`check`, `review`, `batch`, `watch`) support `--json` for machine-readable output (`schema_version` `"1.0"`). `check`, `review`, and `batch` emit one JSON object to `stdout`; `watch --json` emits JSONL (one JSON object per line for `--once` and each verdict change). Diagnostics go to `stderr` so `stdout` stays pure JSON. See [docs/json-schema.md](docs/json-schema.md) for the full schema and all command examples.
+
+Sample payload (verbatim from `parapix check returns.csv --trials 5 --search-space "5 MA windows" --yes --json`):
+
+```json
+{
+  "schema_version": "1.0",
+  "command": "check",
+  "parapix_version": "0.8.0",
+  "file": "returns.csv",
+  "metric": "sharpe",
+  "plain_state": "STRONG",
+  "pass_fail": "PASS",
+  "corrected_p": 6.050715484207103e-14,
+  "p_raw": null,
+  "p_method": "deflated_sharpe",
+  "alpha": 0.05,
+  "n_obs": 120,
+  "estimate": 0.8927404834148708,
+  "ci_low": 0.6791194935712829,
+  "ci_high": 1.1644700611559884,
+  "ci_level": 0.95,
+  "mde": 0.2993362213450678,
+  "prereg_hash": "0b389ba79c3e2e88c3fae63ad390733c4a1cd994fbb883bed418211417aaeaf7",
+  "run_id": "returns-20261230T033045Z",
+  "warnings": [],
+  "reasons": [],
+  "declaration": {
+    "trials": 5,
+    "search_space": "5 MA windows",
+    "metric": "sharpe",
+    "minimum_effect": 0.05,
+    "column": 0
+  },
+  "reproduce_command": "parapix check returns.csv --trials 5 --search-space '5 MA windows' --minimum-effect 0.05 --alpha 0.05 --metric sharpe --column 0 --yes"
+}
+```
+
+## Choosing a multiple-testing correction (`--correction`)
+
+`parapix review` and `parapix batch` accept `--correction {bonferroni,bh}` (default `bonferroni`; `check` and `watch` are single-test paths and are unchanged):
+
+- **`bonferroni` (default)**: controls the **Family-Wise Error Rate (FWER)** — the probability of making even one false discovery across the whole family of tests. Conservative; best when any single false positive is costly.
+- **`bh` (Benjamini-Hochberg, 1995)**: controls the **False Discovery Rate (FDR)** — the expected proportion of false discoveries among rejected hypotheses — and **does not** control FWER. Reports `q`-values (via `parapix.fdr.bh_qvalues`) and applies the plain-verdict state thresholds (`STRONG <= 0.2 * alpha`, `PROMISING <= alpha`) to `q`. Best for exploratory screening across many segments (`review`) or many files (`batch`) where you can tolerate a bounded fraction of false leads.
+
 ## v0.1 validation bars
 
 Every number below comes from a bound artifact with its settings recorded.

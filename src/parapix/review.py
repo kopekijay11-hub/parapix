@@ -13,6 +13,7 @@ statistic, test, or library behaviour elsewhere is changed.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 import math
 import re
@@ -23,6 +24,7 @@ from pathlib import Path
 
 from parapix import __version__
 from parapix.evaluate import evaluate_mean
+from parapix.fdr import bh_qvalues
 from parapix.permtest import permutation_pvalue
 from parapix.plain import VerdictState, plain_verdict, render
 from parapix.prereg import PreReg, validate as validate_prereg
@@ -130,6 +132,7 @@ class ReviewReport:
     n_perm: int
     rendered_report: str = ""  # full plain render() of the overall evaluation
     unparseable_times: int = 0
+    correction: str = "bonferroni"
 
     def render(self) -> str:
         return render_review(self)
@@ -260,7 +263,7 @@ def _segment_plain_state(corrected_p, alpha, tested):
     return "NO_EVIDENCE"
 
 
-def _reproduce_command(path, columns, alpha):
+def _reproduce_command(path, columns, alpha, correction="bonferroni"):
     parts = ["parapix", "review", shlex.quote(str(path))]
     flag_for = {
         "pnl": "--pnl-column",
@@ -273,7 +276,10 @@ def _reproduce_command(path, columns, alpha):
         chosen = columns.get(role)
         if chosen is not None:
             parts += [flag_for[role], shlex.quote(chosen[1])]
-    parts += ["--alpha", repr(float(alpha)), "--yes"]
+    parts += ["--alpha", repr(float(alpha))]
+    if correction != "bonferroni":
+        parts += ["--correction", correction]
+    parts += ["--yes"]
     return " ".join(parts)
 
 
@@ -286,6 +292,7 @@ def review_trades(
     direction_column=None,
     time_column=None,
     exit_time_column=None,
+    correction="bonferroni",
     now=None,
     n_perm=None,
     n_boot=N_BOOT,
@@ -294,6 +301,10 @@ def review_trades(
     if not (0.0 < float(alpha) < 1.0):
         raise ReviewError("--alpha must be strictly between 0 and 1")
     alpha = float(alpha)
+    if correction not in ("bonferroni", "bh"):
+        raise ReviewError(
+            f"invalid --correction {correction!r}; expected 'bonferroni' or 'bh'"
+        )
 
     header, data = _read_table(path)
 
@@ -495,10 +506,15 @@ def review_trades(
         if family in family_segment_counts:
             fam_text.append(f"{family} ({family_segment_counts[family]} segment(s))")
     fam_joined = "; ".join(fam_text) if fam_text else "no segment families supported by the columns"
+    corr_label = (
+        "Bonferroni correction"
+        if correction == "bonferroni"
+        else "Benjamini-Hochberg FDR correction"
+    )
     search_space = (
         f"auto: review of {path.name}: 1 overall test + {n_segment_tests} segment "
         f"test(s) + {n_bleed_tests} bleed (negative-side) test(s) = {total_tests} "
-        f"test(s) in the Bonferroni correction; segment families searched: {fam_joined}"
+        f"test(s) in the {corr_label}; segment families searched: {fam_joined}"
     )
     prereg = PreReg(
         run_id=run_id,
@@ -539,14 +555,29 @@ def review_trades(
     for pos, seg in enumerate(tested_segments):
         values = values_by_key[(seg.family, seg.label)]
         seg.p_raw = permutation_pvalue(values, perm_seed + pos, n_perm=n_perm)
-        seg.corrected_p = min(1.0, seg.p_raw * total_tests)
-        seg.state = _segment_plain_state(seg.corrected_p, alpha, True)
         if seg.mean_pnl < 0:
             seg.p_raw_neg = permutation_pvalue(
                 [-v for v in values], perm_seed + neg_seed_offset + bleed_index, n_perm=n_perm
             )
             bleed_index += 1
-            seg.corrected_p_neg = min(1.0, seg.p_raw_neg * total_tests)
+
+    if correction == "bh":
+        raw_pvals = [results.p_raw]
+        raw_pvals.extend(seg.p_raw for seg in tested_segments)
+        raw_pvals.extend(seg.p_raw_neg for seg in bleed_segments)
+        qvals = bh_qvalues(raw_pvals)
+        results = dataclasses.replace(results, corrected_p=qvals[0])
+        for idx, seg in enumerate(tested_segments):
+            seg.corrected_p = qvals[1 + idx]
+            seg.state = _segment_plain_state(seg.corrected_p, alpha, True)
+        for idx, seg in enumerate(bleed_segments):
+            seg.corrected_p_neg = qvals[1 + n_segment_tests + idx]
+    else:
+        for seg in tested_segments:
+            seg.corrected_p = min(1.0, seg.p_raw * total_tests)
+            seg.state = _segment_plain_state(seg.corrected_p, alpha, True)
+            if seg.mean_pnl < 0:
+                seg.corrected_p_neg = min(1.0, seg.p_raw_neg * total_tests)
 
     v = verdict(prereg, results)
     state = plain_verdict(prereg, results)
@@ -555,7 +586,7 @@ def review_trades(
     except Exception:
         rendered_report = ""
 
-    reproduce = _reproduce_command(path, columns, alpha)
+    reproduce = _reproduce_command(path, columns, alpha, correction=correction)
 
     return ReviewReport(
         path=path,
@@ -578,6 +609,7 @@ def review_trades(
         n_perm=n_perm,
         rendered_report=rendered_report,
         unparseable_times=unparseable_times,
+        correction=correction,
     )
 
 
@@ -595,18 +627,19 @@ def _column_line(role, chosen):
     return f"  {label}: {idx} ({name!r}) — {source}"
 
 
-def _seg_line(seg):
+def _seg_line(seg, correction="bonferroni"):
     text = (
         f"{seg.family}={seg.label}: n={seg.n}, mean pnl={seg.mean_pnl:.6g}, "
         f"total pnl={seg.total_pnl:.6g}, win rate={seg.win_rate:.4g}"
     )
     if seg.tested:
+        p_label = "q-value" if correction == "bh" else "corrected p"
         text += (
-            f", raw p={_fmt(seg.p_raw)}, corrected p={_fmt(seg.corrected_p)}, "
+            f", raw p={_fmt(seg.p_raw)}, {p_label}={_fmt(seg.corrected_p)}, "
             f"plain state={seg.state}"
         )
         if seg.corrected_p_neg is not None:
-            text += f", bleed (negative-side) corrected p={_fmt(seg.corrected_p_neg)}"
+            text += f", bleed (negative-side) {p_label}={_fmt(seg.corrected_p_neg)}"
     else:
         text += ", plain state=INSUFFICIENT_DATA"
     return text
@@ -642,18 +675,33 @@ def render_review(report: ReviewReport) -> str:
     for warning in report.verdict_dict.get("warnings") or ["(none)"]:
         lines.append(f"  - {warning}")
     lines.append("")
+    is_bh = report.correction == "bh"
+    p_label = "q-value" if is_bh else "corrected p"
     lines.append("(a) Overall verdict")
     lines.append(
         f"  Trades reviewed: n={report.n_trades}, mean pnl={report.mean_pnl:.6g}, "
         f"total pnl={report.total_pnl:.6g}, win rate={report.win_rate:.4g}, "
-        f"corrected p={_fmt(report.results.corrected_p)} (raw p={_fmt(report.results.p_raw)}), "
+        f"{p_label}={_fmt(report.results.corrected_p)} (raw p={_fmt(report.results.p_raw)}), "
         f"trials={report.total_tests}, alpha={report.alpha:g}."
     )
-    lines.append(
-        f"  Bonferroni correction: 1 overall test + {report.n_segment_tests} segment "
-        f"test(s) + {report.n_bleed_tests} bleed (negative-side, sign-flipped) test(s) "
-        f"= {report.total_tests} tests in total; every corrected p multiplies its raw p by {report.total_tests}."
-    )
+    if is_bh:
+        lines.append(
+            f"  Benjamini-Hochberg (BH) FDR correction: 1 overall test + {report.n_segment_tests} segment "
+            f"test(s) + {report.n_bleed_tests} bleed (negative-side, sign-flipped) test(s) "
+            f"= {report.total_tests} tests in total; q-values are computed across all {report.total_tests} "
+            "raw p-values and plain state thresholds (STRONG <= 0.2*alpha, PROMISING <= alpha) are applied to q."
+        )
+        lines.append(
+            "  Correction note: BH controls the False Discovery Rate (FDR -- the expected "
+            "proportion of false discoveries among rejected tests), NOT the Family-Wise Error "
+            "Rate (FWER) that Bonferroni controls."
+        )
+    else:
+        lines.append(
+            f"  Bonferroni correction: 1 overall test + {report.n_segment_tests} segment "
+            f"test(s) + {report.n_bleed_tests} bleed (negative-side, sign-flipped) test(s) "
+            f"= {report.total_tests} tests in total; every corrected p multiplies its raw p by {report.total_tests}."
+        )
     lines.append(
         f"  Computed count: this review computed and tested {report.n_segment_tests} "
         f"segment(s) on the positive side and {report.n_bleed_tests} on the negative "
@@ -683,7 +731,7 @@ def render_review(report: ReviewReport) -> str:
     lines.append("Every tested segment (n >= 10; smaller segments are listed separately below):")
     if tested:
         for seg in tested:
-            lines.append(f"  - {_seg_line(seg)}")
+            lines.append(f"  - {_seg_line(seg, correction=report.correction)}")
     else:
         lines.append("  - (no segment had at least 10 trades)")
     lines.append("")
@@ -702,14 +750,14 @@ def render_review(report: ReviewReport) -> str:
     lines.append("")
 
     lines.append("(b) Where the evidence is")
-    lines.append("  Segments whose corrected p <= alpha, ranked by corrected p:")
+    lines.append(f"  Segments whose {p_label} <= alpha, ranked by {p_label}:")
     surviving = sorted(
         [s for s in tested if s.corrected_p is not None and s.corrected_p <= report.alpha],
         key=lambda s: (s.corrected_p, -s.total_pnl),
     )
     if surviving:
         for seg in surviving:
-            lines.append(f"  - {_seg_line(seg)}")
+            lines.append(f"  - {_seg_line(seg, correction=report.correction)}")
     else:
         lines.append(
             "  No tested segment survives the correction at this alpha. "
@@ -718,10 +766,14 @@ def render_review(report: ReviewReport) -> str:
     lines.append("")
 
     lines.append("(c) Where you bleed")
+    bleed_label = (
+        "negative-side q-value (sign-flipped pnl, counted in the same BH family)"
+        if is_bh
+        else "negative-side corrected p (sign-flipped pnl, counted in the same Bonferroni total)"
+    )
     lines.append(
         "  Negative-mean segments with at least 10 trades, ranked by total loss "
-        "(largest loss first); 'supported' means the negative-side corrected p "
-        "(sign-flipped pnl, counted in the same Bonferroni total) is <= alpha:"
+        f"(largest loss first); 'supported' means the {bleed_label} is <= alpha:"
     )
     bleed = sorted(
         [s for s in tested if s.mean_pnl < 0], key=lambda s: s.total_pnl
@@ -735,7 +787,7 @@ def render_review(report: ReviewReport) -> str:
             lines.append(
                 f"  - {seg.family}={seg.label}: n={seg.n}, mean pnl={seg.mean_pnl:.6g}, "
                 f"total pnl={seg.total_pnl:.6g}, win rate={seg.win_rate:.4g}, "
-                f"bleed corrected p={_fmt(seg.corrected_p_neg)} — {verdict_word}"
+                f"bleed {p_label}={_fmt(seg.corrected_p_neg)} — {verdict_word}"
             )
     else:
         lines.append(
@@ -762,7 +814,7 @@ def render_review(report: ReviewReport) -> str:
             lines.append(
                 f"  - {seg.family}={seg.label}: n={seg.n}, "
                 f"mean pnl={seg.mean_pnl:.6g}, total pnl={seg.total_pnl:.6g}, "
-                f"win rate={seg.win_rate:.4g}, corrected p={_fmt(seg.corrected_p)} — "
+                f"win rate={seg.win_rate:.4g}, {p_label}={_fmt(seg.corrected_p)} — "
                 "does not survive correction; do not build a rule on this segment"
             )
     else:

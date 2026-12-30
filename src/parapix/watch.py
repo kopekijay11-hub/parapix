@@ -13,11 +13,14 @@ import csv
 import io
 import math
 import os
+import shlex
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from parapix import __version__
 from parapix.batch import (
     DEFAULT_ALPHA,
     DEFAULT_MINIMUM_EFFECT,
@@ -27,6 +30,7 @@ from parapix.batch import (
 )
 from parapix.csv_loader import CsvLoadError, as_number, load_returns_csv
 from parapix.evaluate import evaluate_mean, evaluate_sharpe
+from parapix.json_output import JSON_SCHEMA_VERSION, _num, dumps_json
 from parapix.plain import VerdictState, plain_verdict, render
 from parapix.prereg import validate as validate_prereg
 from parapix.review import _PNL_NAMES, ReviewError, _normalise, review_trades
@@ -81,7 +85,7 @@ def _evaluate_check(
     minimum_effect: float,
     alpha: float,
     now: datetime,
-) -> tuple[str, str, str, str]:
+) -> tuple[str, str, str, str, dict]:
     try:
         values = load_returns_csv(
             path,
@@ -127,7 +131,51 @@ def _evaluate_check(
         report.rstrip("\n"),
     ]
     short_info = f"metric={metric}, corrected_p={results.corrected_p:.6g}, n_obs={results.n_obs}"
-    return state.value, v["verdict"], "\n".join(lines) + "\n", short_info
+    reproduce = " ".join(
+        [
+            "parapix",
+            "watch",
+            shlex.quote(str(path)),
+            "--mode",
+            "check",
+            "--metric",
+            metric,
+            "--trials",
+            str(trials),
+            "--search-space",
+            shlex.quote(search_space),
+            "--minimum-effect",
+            repr(float(minimum_effect)),
+            "--alpha",
+            repr(float(alpha)),
+            "--once",
+            "--yes",
+        ]
+    )
+    payload = {
+        "schema_version": JSON_SCHEMA_VERSION,
+        "command": "watch",
+        "parapix_version": __version__,
+        "timestamp": _fmt_ts(now),
+        "mode": "check",
+        "metric": metric,
+        "file": str(path),
+        "plain_state": state.value,
+        "pass_fail": v["verdict"],
+        "corrected_p": _num(results.corrected_p),
+        "alpha": _num(alpha),
+        "n_obs": results.n_obs,
+        "warnings": list(v.get("warnings") or []),
+        "reasons": list(v.get("reasons") or []),
+        "declaration": {
+            "trials": trials,
+            "search_space": search_space,
+            "metric": metric,
+            "minimum_effect": _num(minimum_effect),
+        },
+        "reproduce_command": reproduce,
+    }
+    return state.value, v["verdict"], "\n".join(lines) + "\n", short_info, payload
 
 
 def _evaluate_review(
@@ -135,12 +183,49 @@ def _evaluate_review(
     *,
     alpha: float,
     now: datetime,
-) -> tuple[str, str, str, str]:
+) -> tuple[str, str, str, str, dict]:
     report = review_trades(path, alpha=alpha, now=now)
     state = plain_verdict(report.prereg, report.results)
     pass_fail = report.verdict_dict["verdict"]
     short_info = f"corrected_p={report.results.corrected_p:.6g}, n_obs={report.results.n_obs}"
-    return state.value, pass_fail, report.render(), short_info
+    reproduce = " ".join(
+        [
+            "parapix",
+            "watch",
+            shlex.quote(str(path)),
+            "--mode",
+            "review",
+            "--alpha",
+            repr(float(alpha)),
+            "--once",
+            "--yes",
+        ]
+    )
+    payload = {
+        "schema_version": JSON_SCHEMA_VERSION,
+        "command": "watch",
+        "parapix_version": __version__,
+        "timestamp": _fmt_ts(now),
+        "mode": "review",
+        "file": str(path),
+        "plain_state": state.value,
+        "pass_fail": pass_fail,
+        "corrected_p": _num(report.results.corrected_p),
+        "alpha": _num(alpha),
+        "n_trades": report.n_trades,
+        "warnings": list(report.verdict_dict.get("warnings") or []),
+        "reasons": list(report.verdict_dict.get("reasons") or []),
+        "declaration": {
+            "type": "computed",
+            "overall_tests": 1,
+            "segment_tests": report.n_segment_tests,
+            "bleed_tests": report.n_bleed_tests,
+            "total_tests": report.total_tests,
+            "search_space": report.prereg.search_space,
+        },
+        "reproduce_command": reproduce,
+    }
+    return state.value, pass_fail, report.render(), short_info, payload
 
 
 def _fmt_ts(now: datetime) -> str:
@@ -160,10 +245,12 @@ def watch_file(
     alpha: float = DEFAULT_ALPHA,
     once: bool = False,
     quiet: bool = False,
+    json_output: bool = False,
     sleep_fn: Callable[[float], None] = time.sleep,
     clock_fn: Callable[[], datetime] | None = None,
     stat_fn: Callable[[Path], os.stat_result] = os.stat,
     emit: Callable[[str], None] = print,
+    diag_emit: Callable[[str], None] | None = None,
     max_polls: int | None = None,
 ) -> tuple[int, int]:
     """Watch ``file`` for mtime+size changes and re-evaluate on change.
@@ -210,7 +297,10 @@ def watch_file(
         eff = 0.0
 
     now_fn = clock_fn or (lambda: datetime.now(timezone.utc))
-    emit(f"Mode: {resolved_mode} ({reason})")
+    diag = diag_emit if diag_emit is not None else (
+        (lambda msg: print(msg, file=sys.stderr)) if json_output else emit
+    )
+    diag(f"Mode: {resolved_mode} ({reason})")
 
     runs = 0
     verdict_changes = 0
@@ -218,7 +308,7 @@ def watch_file(
     last_verdict: tuple[str, str] | None = None
     last_error: str | None = None
 
-    def _run_once() -> tuple[str, str, str, str]:
+    def _run_once() -> tuple[str, str, str, str, dict]:
         now = now_fn()
         if resolved_mode == "check":
             return _evaluate_check(
@@ -235,16 +325,19 @@ def watch_file(
     # Initial evaluation
     try:
         st = stat_fn(path)
-        state_s, pf_s, summary, short_info = _run_once()
+        state_s, pf_s, summary, short_info, payload = _run_once()
         last_stat = (st.st_mtime_ns, st.st_size)
         last_verdict = (state_s, pf_s)
         runs += 1
-        emit(summary.rstrip("\n"))
+        if json_output:
+            emit(dumps_json({**payload, "event": "initial"}, compact=True))
+        else:
+            emit(summary.rstrip("\n"))
     except (WatchError, ReviewError, ValueError, OSError) as exc:
         if once:
             raise WatchError(str(exc)) from None
         last_error = str(exc)
-        emit(f"[{_fmt_ts(now_fn())}] error: {last_error} (keeping watch)")
+        diag(f"[{_fmt_ts(now_fn())}] error: {last_error} (keeping watch)")
 
     if once:
         return runs, verdict_changes
@@ -262,7 +355,7 @@ def watch_file(
                 err_msg = f"cannot stat {path}: {exc.strerror or exc}"
                 if err_msg != last_error:
                     last_error = err_msg
-                    emit(f"[{_fmt_ts(now_fn())}] error: {err_msg} (keeping watch)")
+                    diag(f"[{_fmt_ts(now_fn())}] error: {err_msg} (keeping watch)")
                 continue
 
             cur_stat = (st.st_mtime_ns, st.st_size)
@@ -270,13 +363,13 @@ def watch_file(
                 continue
 
             try:
-                state_s, pf_s, summary, short_info = _run_once()
+                state_s, pf_s, summary, short_info, payload = _run_once()
             except (WatchError, ReviewError, ValueError, OSError) as exc:
                 last_stat = cur_stat
                 err_msg = str(exc)
                 if err_msg != last_error:
                     last_error = err_msg
-                    emit(f"[{_fmt_ts(now_fn())}] error: {err_msg} (keeping watch)")
+                    diag(f"[{_fmt_ts(now_fn())}] error: {err_msg} (keeping watch)")
                 continue
 
             last_error = None
@@ -287,18 +380,34 @@ def watch_file(
 
             if last_verdict is None:
                 last_verdict = cur_verdict
-                emit(summary.rstrip("\n"))
+                if json_output:
+                    emit(dumps_json({**payload, "event": "initial"}, compact=True))
+                else:
+                    emit(summary.rstrip("\n"))
             elif cur_verdict != last_verdict:
                 verdict_changes += 1
-                emit(
-                    f"[{ts}] VERDICT CHANGED: {last_verdict[0]} ({last_verdict[1]}) "
-                    f"-> {cur_verdict[0]} ({cur_verdict[1]}) [{short_info}]"
-                )
+                if json_output:
+                    emit(
+                        dumps_json(
+                            {
+                                **payload,
+                                "event": "verdict_changed",
+                                "previous_state": last_verdict[0],
+                                "previous_pass_fail": last_verdict[1],
+                            },
+                            compact=True,
+                        )
+                    )
+                else:
+                    emit(
+                        f"[{ts}] VERDICT CHANGED: {last_verdict[0]} ({last_verdict[1]}) "
+                        f"-> {cur_verdict[0]} ({cur_verdict[1]}) [{short_info}]"
+                    )
                 last_verdict = cur_verdict
             elif not quiet:
-                emit(f"[{ts}] unchanged: {cur_verdict[0]} ({cur_verdict[1]}) [{short_info}]")
+                diag(f"[{ts}] unchanged: {cur_verdict[0]} ({cur_verdict[1]}) [{short_info}]")
     except KeyboardInterrupt:
         pass
 
-    emit(f"Stopped watching {path}: {runs} run(s), {verdict_changes} verdict change(s).")
+    diag(f"Stopped watching {path}: {runs} run(s), {verdict_changes} verdict change(s).")
     return runs, verdict_changes
