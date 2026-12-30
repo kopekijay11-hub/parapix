@@ -6,11 +6,16 @@ and no test touches the network or user's terminal.
 
 import csv
 import io
+import os
 import random
 import shlex
 import sys
 
+import numpy as np
+
 import parapix.cli as cli
+from parapix.fdr import bh_qvalues
+from parapix.permtest import permutation_pvalue
 
 
 def write_csv(folder, name, header, rows):
@@ -188,3 +193,125 @@ def test_batch_mean_metric(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "Metric: mean" in out
     assert "m.csv" in out
+
+
+# --- F-01: batch BH must use raw per-file p, never an already-adjusted p ---
+
+def _mean_files(folder, mus, n=500, sigma=0.01, seed=42):
+    rng = np.random.default_rng(seed)
+    for idx, mu in enumerate(mus, start=1):
+        x = rng.normal(mu, sigma, n)
+        write_csv(folder, f"f{idx}.csv", ["returns"], [[v] for v in x])
+
+
+def _mean_raw_p(values, n_perm=9999):
+    # Batch uses n_perm=max(9999, ceil(trials/alpha)+1)=9999 and seed 20261217
+    # for the mean permutation p; recompute independently here.
+    return permutation_pvalue(values, 20261217, n_perm=n_perm)
+
+
+def _batch_qmap_json(capsys, tmp_path, extra):
+    """Run batch with --json and return {file: q_value} at full precision."""
+    rc = cli.main(["batch", str(tmp_path), "--yes", "--json"] + extra)
+    assert rc == 0
+    import json
+
+    data = json.loads(capsys.readouterr().out)
+    return {row["file"]: row["q_value"] for row in data["rows"] if row.get("q_value") is not None}
+
+
+def test_batch_bh_5file_q_00025_not_double_adjusted(tmp_path, capsys):
+    # Audit WO-038 1d: 5 mean files, trials=3, two strong (raw p=0.0001).
+    # Proper BH on raw p gives q=0.00025; the old bug (BH on Bonferroni p=0.0003)
+    # gave 0.00075. Regression: must be 0.00025, read at full precision via JSON.
+    mus = [0.002, 0.0, 0.002, 0.0, 0.0]
+    _mean_files(tmp_path, mus, n=500, seed=42)
+    qmap = _batch_qmap_json(
+        capsys, tmp_path,
+        ["--trials", "3", "--search-space", "5 files", "--metric", "mean",
+         "--minimum-effect", "0.0005", "--correction", "bh"],
+    )
+    # independent raw p and proper BH
+    raw = []
+    for f in sorted(os.listdir(tmp_path)):
+        if f.endswith(".csv"):
+            raw.append(_mean_raw_p(np.loadtxt(tmp_path / f, delimiter=",", skiprows=1)))
+    proper = bh_qvalues(raw)
+    names = sorted(f for f in os.listdir(tmp_path) if f.endswith(".csv"))
+    # the two strong files (f1, f3) carry the proper q, not the doubled 0.00075
+    strong = [n for n in ("f1.csv", "f3.csv")]
+    for n in strong:
+        i = names.index(n)
+        assert abs(qmap[n] - proper[i]) < 1e-15
+        assert abs(qmap[n] - 0.00025) < 1e-12, qmap[n]
+        assert qmap[n] != 0.00075
+
+
+def test_batch_bh_matches_bh_on_raw_p_and_flips_vs_buggy(tmp_path, capsys):
+    # 20 mean files (14 strong mean 0.002, 6 null mean 0), n=1000, trials=3.
+    # Tool q must equal bh_qvalues(raw p) for every file, and a file with raw
+    # p=0.0349 that proper BH rejects (q=0.0465) must be rejected by the tool
+    # whereas BH-on-Bonferroni (3x) would leave it at q=0.1396 (false negative).
+    mus = [0.002] * 14 + [0.0] * 6
+    _mean_files(tmp_path, mus, n=1000, seed=200003)
+    qmap = _batch_qmap_json(
+        capsys, tmp_path,
+        ["--trials", "3", "--search-space", "20 files", "--metric", "mean",
+         "--minimum-effect", "0.0005", "--correction", "bh"],
+    )
+
+    names = sorted(f for f in os.listdir(tmp_path) if f.endswith(".csv"))
+    raw = np.array([_mean_raw_p(np.loadtxt(tmp_path / f, delimiter=",", skiprows=1)) for f in names])
+    proper = np.array(bh_qvalues(raw))
+    buggy = np.array(bh_qvalues(np.minimum(1.0, raw * 3)))
+
+    # Tool q == proper BH on raw p for every file (exact, no double adjustment).
+    for i, name in enumerate(names):
+        assert abs(qmap[name] - proper[i]) < 1e-15, (name, qmap[name], proper[i])
+
+    # Decision flip vs the buggy logic: a file with raw p~0.0349 that proper BH
+    # rejects (q=0.0465) must be rejected by the tool, whereas BH-on-Bonferroni
+    # (3x) would leave it at q=0.1396 (false negative).
+    flip_idx = next(i for i in range(20) if proper[i] <= 0.05 < buggy[i])
+    assert proper[flip_idx] <= 0.05 < buggy[flip_idx]
+    assert qmap[names[flip_idx]] == proper[flip_idx]
+    assert qmap[names[flip_idx]] <= 0.05  # tool rejects it (fixes false negative)
+
+
+def test_batch_bonferroni_unchanged_by_f01(tmp_path, capsys):
+    # F-01 STOP: Bonferroni path must be byte-identical (corrected_p stays the
+    # per-file min(1, p_raw * n_candidates_tried), no q_value, no BH).
+    mus = [0.002, 0.0, 0.002, 0.0, 0.0]
+    _mean_files(tmp_path, mus, n=500, seed=42)
+    # single --json run in default bonferroni mode
+    rc = cli.main(["batch", str(tmp_path), "--yes", "--json",
+                   "--trials", "3", "--search-space", "5 files", "--metric", "mean",
+                   "--minimum-effect", "0.0005"])
+    assert rc == 0
+    import json
+    data = json.loads(capsys.readouterr().out)
+    assert all("q_value" not in row for row in data["rows"])
+    # corrected_p == min(1, p_raw * trials) for each evaluated file (original formula)
+    names = sorted(f for f in os.listdir(tmp_path) if f.endswith(".csv"))
+    by_name = {row["file"]: row["corrected_p"] for row in data["rows"]}
+    for f in names:
+        p_raw = _mean_raw_p(np.loadtxt(tmp_path / f, delimiter=",", skiprows=1))
+        expected = min(1.0, p_raw * 3)
+        assert abs(by_name[f] - expected) < 1e-15, (f, by_name[f], expected)
+
+
+def test_batch_bh_q_le_bonferroni_across_batch(tmp_path, capsys):
+    # Property: BH q <= Bonferroni-adjusted p across the batch family
+    # (min(1, p_raw * n_evaluated)) for every evaluated file on a planted folder.
+    mus = [0.002] * 8 + [0.0] * 4
+    _mean_files(tmp_path, mus, n=400, seed=77)
+    qmap = _batch_qmap_json(
+        capsys, tmp_path,
+        ["--trials", "3", "--search-space", "12 files", "--metric", "mean",
+         "--minimum-effect", "0.0005", "--correction", "bh"],
+    )
+    names = sorted(f for f in os.listdir(tmp_path) if f.endswith(".csv"))
+    raw = np.array([_mean_raw_p(np.loadtxt(tmp_path / f, delimiter=",", skiprows=1)) for f in names])
+    bonf_across = np.minimum(1.0, raw * len(names))
+    for i, name in enumerate(names):
+        assert qmap[name] <= bonf_across[i] + 1e-15, (name, qmap[name], bonf_across[i])

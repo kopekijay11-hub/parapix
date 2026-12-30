@@ -1,0 +1,15 @@
+{
+  "run_id": "sample-stamp-001",
+  "created_utc": "2026-12-30T00:00:00Z",
+  "hypothesis": "sample synthetic edge for stamping demo",
+  "metric": "sharpe",
+  "minimum_effect": 0.05,
+  "alpha": 0.05,
+  "n_candidates_tried": 3,
+  "n_trials": 3,
+  "seeds": {"data": 20261216, "permutation": 20261217, "split": 20261218},
+  "split_scheme": "single_series",
+  "bars": {"ci_level": 0.95},
+  "code_version": {"parapix_version": "0.9.1", "git_sha": null, "dirty": null},
+  "search_space": "3 moving-average windows"
+}

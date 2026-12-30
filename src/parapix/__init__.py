@@ -1,4 +1,4 @@
-__version__ = "0.9.0"
+__version__ = "0.9.1"
 
 from .prereg import content_hash, data_fingerprint
 from .plain import (

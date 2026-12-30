@@ -17,6 +17,7 @@ from pathlib import Path
 
 from parapix import __version__
 from parapix.csv_loader import CsvLoadError, load_returns_csv
+from parapix.dsr import dsr
 from parapix.evaluate import evaluate_mean, evaluate_sharpe
 from parapix.fdr import bh_qvalues
 from parapix.plain import VerdictState, plain_verdict
@@ -261,6 +262,34 @@ def _rank_key(row: BatchRow) -> tuple[int, float, str]:
     return (order, p, row.name)
 
 
+def _batch_raw_p(res) -> float | None:
+    """Pre-adjustment p for one file, for batch BH (F-01).
+
+    Returns the p-value BEFORE any within-file multiple-testing correction, so
+    that BH is applied exactly once across the batch family and never stacked
+    on top of an already-adjusted p:
+
+    - mean path: ``p_raw`` (sign-flip permutation p, pre-Bonferroni);
+    - Sharpe path: the N=1 DSR p (``SR0=0``, no trial deflation), i.e. the
+      pre-deflation p. ``evaluate_sharpe``'s ``corrected_p`` is deflated for
+      ``n_trials`` and must not feed the batch BH.
+    """
+    if res.p_method == "signflip_permutation_bonferroni":
+        if res.p_raw is None or not math.isfinite(res.p_raw):
+            return None
+        return res.p_raw
+    # Sharpe path: N=1 DSR p = pre-deflation p (expected_max_sharpe(1,·) == 0).
+    if (
+        res.sr_raw is None
+        or res.skew is None
+        or res.kurtosis is None
+        or res.trial_sr_std is None
+    ):
+        return None
+    p = 1.0 - dsr(res.sr_raw, res.n_obs, res.skew, res.kurtosis, 1, res.trial_sr_std)
+    return p if math.isfinite(p) else None
+
+
 def run_batch(
     folder: str | Path,
     *,
@@ -361,14 +390,17 @@ def run_batch(
             )
 
     if correction == "bh":
+        # F-01: apply BH to each file's PRE-adjustment p-value, never to an
+        # already-adjusted p. Stacking BH on Bonferroni/DSR-corrected p
+        # double-corrects and yields conservative q-values (false negatives).
         finite_records = [
-            (row_idx, prereg, res)
+            (row_idx, prereg, res, raw_p)
             for (row_idx, prereg, res) in eval_records
-            if res.corrected_p is not None and math.isfinite(res.corrected_p)
+            if (raw_p := _batch_raw_p(res)) is not None and math.isfinite(raw_p)
         ]
         if finite_records:
-            qvals = bh_qvalues([res.corrected_p for (_, _, res) in finite_records])
-            for (row_idx, prereg, res), q_val in zip(finite_records, qvals):
+            qvals = bh_qvalues([raw_p for (_, _, _, raw_p) in finite_records])
+            for (row_idx, prereg, res, raw_p), q_val in zip(finite_records, qvals):
                 res_q = dataclasses.replace(res, corrected_p=q_val)
                 v_q = verdict(prereg, res_q)
                 state_q = plain_verdict(prereg, res_q)

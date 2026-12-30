@@ -11,7 +11,7 @@ def test_hygiene():
             continue
         if f.startswith("docs/audit-") and f.endswith(".md"):
             continue
-        if f.endswith(".csv"):
+        if f.endswith(".csv") and not f.startswith("examples/sample-data/"):
             raise AssertionError(f"tracked csv: {f}")
         full = os.path.join(os.path.dirname(os.path.dirname(__file__)), f)
         try:

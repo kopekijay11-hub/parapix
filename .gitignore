@@ -1,6 +1,7 @@
 data/
 results/*.json
 *.csv
+!examples/sample-data/**/*.csv
 .env
 *.key
 .venv/

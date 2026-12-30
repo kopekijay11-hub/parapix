@@ -15,7 +15,7 @@ All four CLI front doors (`check`, `review`, `batch`, `watch`) accept `--json`.
 |-------|------|-------------|
 | `schema_version` | `string` | Always `"1.0"` for this schema. |
 | `command` | `string` | `"check"`, `"review"`, `"batch"`, or `"watch"`. |
-| `parapix_version` | `string` | Installed Parapix package version (e.g. `"0.8.0"`). |
+| `parapix_version` | `string` | Installed Parapix package version (e.g. `"0.9.1"`). |
 | `plain_state` | `string \| null` | `"STRONG"`, `"PROMISING"`, `"NO_EVIDENCE"`, `"UNDERPOWERED"`, `"INSUFFICIENT_DATA"`, or `null` (top-level `batch`, where each entry in `rows` has its own `plain_state`). |
 | `pass_fail` | `string \| null` | `"PASS"`, `"FAIL"`, or `null` (top-level `batch`). |
 | `corrected_p` | `number \| null` | Multiple-testing corrected p-value (or BH q-value in `--correction bh` mode), or `null` when non-finite / `batch` top-level. |
@@ -35,29 +35,29 @@ All four CLI front doors (`check`, `review`, `batch`, `watch`) accept `--json`.
 
 ## Example payloads (from actual runs)
 
-### `parapix check returns.csv --trials 5 --search-space "5 MA windows" --yes --json`
+### `parapix check examples/sample-data/returns.csv --trials 5 --search-space "5 MA windows" --yes --json`
 
 ```json
 {
   "schema_version": "1.0",
   "command": "check",
-  "parapix_version": "0.8.0",
-  "file": "returns.csv",
+  "parapix_version": "0.9.1",
+  "file": "examples/sample-data/returns.csv",
   "metric": "sharpe",
   "plain_state": "STRONG",
   "pass_fail": "PASS",
-  "corrected_p": 6.050715484207103e-14,
+  "corrected_p": 0.0,
   "p_raw": null,
   "p_method": "deflated_sharpe",
   "alpha": 0.05,
-  "n_obs": 120,
-  "estimate": 0.8927404834148708,
-  "ci_low": 0.6791194935712829,
-  "ci_high": 1.1644700611559884,
+  "n_obs": 300,
+  "estimate": 1.1015712332492424,
+  "ci_low": 0.9720234838682372,
+  "ci_high": 1.2594232428270615,
   "ci_level": 0.95,
-  "mde": 0.2993362213450678,
-  "prereg_hash": "0b389ba79c3e2e88c3fae63ad390733c4a1cd994fbb883bed418211417aaeaf7",
-  "run_id": "returns-20261230T033045Z",
+  "mde": 0.17180983636719518,
+  "prereg_hash": "c06f0ef48c871403ce86d3c6764a8680b22c09930638c291c4d8445cfc18c453",
+  "run_id": "returns-20261230T065132Z",
   "warnings": [],
   "reasons": [],
   "declaration": {
@@ -67,18 +67,18 @@ All four CLI front doors (`check`, `review`, `batch`, `watch`) accept `--json`.
     "minimum_effect": 0.05,
     "column": 0
   },
-  "reproduce_command": "parapix check returns.csv --trials 5 --search-space '5 MA windows' --minimum-effect 0.05 --alpha 0.05 --metric sharpe --column 0 --yes"
+  "reproduce_command": "parapix check examples/sample-data/returns.csv --trials 5 --search-space '5 MA windows' --minimum-effect 0.05 --alpha 0.05 --metric sharpe --column 0 --yes"
 }
 ```
 
-### `parapix batch batch_dir --trials 2 --search-space "2 strategies" --yes --json`
+### `parapix batch examples/sample-data/candidates --trials 4 --search-space "4 candidate strategies" --minimum-effect 0.2 --yes --json`
 
 ```json
 {
   "schema_version": "1.0",
   "command": "batch",
-  "parapix_version": "0.8.0",
-  "folder": "batch_dir",
+  "parapix_version": "0.9.1",
+  "folder": "examples/sample-data/candidates",
   "metric": "sharpe",
   "plain_state": null,
   "pass_fail": null,
@@ -90,46 +90,64 @@ All four CLI front doors (`check`, `review`, `batch`, `watch`) accept `--json`.
   "warnings": [],
   "reasons": [],
   "declaration": {
-    "trials": 2,
-    "search_space": "2 strategies",
+    "trials": 4,
+    "search_space": "4 candidate strategies",
     "metric": "sharpe",
-    "minimum_effect": 0.05
+    "minimum_effect": 0.2
   },
-  "evaluated_count": 2,
+  "evaluated_count": 3,
   "counts": {
     "STRONG": 1,
     "PROMISING": 0,
     "UNDERPOWERED": 1,
-    "NO_EVIDENCE": 0,
+    "NO_EVIDENCE": 1,
     "INSUFFICIENT_DATA": 0,
-    "ERROR": 0
+    "ERROR": 1
   },
   "rows": [
     {
-      "file": "alpha.csv",
-      "n_obs": 120,
+      "file": "strat_a.csv",
+      "n_obs": 200,
       "plain_state": "STRONG",
       "pass_fail": "PASS",
-      "corrected_p": 1.1102230246251565e-15,
+      "corrected_p": 0.0,
       "warnings_count": 0,
       "error": null
     },
     {
-      "file": "noise.csv",
-      "n_obs": 120,
+      "file": "strat_c.csv",
+      "n_obs": 35,
       "plain_state": "UNDERPOWERED",
       "pass_fail": "FAIL",
-      "corrected_p": 0.8020672920649876,
+      "corrected_p": 0.9159050059672191,
       "warnings_count": 0,
       "error": null
+    },
+    {
+      "file": "strat_b.csv",
+      "n_obs": 200,
+      "plain_state": "NO_EVIDENCE",
+      "pass_fail": "FAIL",
+      "corrected_p": 0.9865563804098079,
+      "warnings_count": 0,
+      "error": null
+    },
+    {
+      "file": "broken.csv",
+      "n_obs": null,
+      "plain_state": "ERROR",
+      "pass_fail": null,
+      "corrected_p": null,
+      "warnings_count": null,
+      "error": "broken.csv: no column is numeric in every row"
     }
   ],
-  "reproduce_command": "parapix batch batch_dir --trials 2 --search-space '2 strategies' --minimum-effect 0.05 --alpha 0.05 --metric sharpe --yes"
+  "reproduce_command": "parapix batch examples/sample-data/candidates --trials 4 --search-space '4 candidate strategies' --minimum-effect 0.2 --alpha 0.05 --metric sharpe --yes"
 }
 ```
 
-### `parapix watch returns.csv --once --trials 2 --search-space "2 variants" --yes --json`
+### `parapix watch examples/sample-data/candidates/strat_a.csv --once --trials 4 --search-space "4 candidate strategies" --yes --json`
 
 ```json
-{"schema_version":"1.0","command":"watch","parapix_version":"0.8.0","timestamp":"2026-12-30T03:30:49Z","mode":"check","metric":"sharpe","file":"returns.csv","plain_state":"STRONG","pass_fail":"PASS","corrected_p":1.1102230246251565e-15,"alpha":0.05,"n_obs":120,"warnings":[],"reasons":[],"declaration":{"trials":2,"search_space":"2 variants","metric":"sharpe","minimum_effect":0.05},"reproduce_command":"parapix watch returns.csv --mode check --metric sharpe --trials 2 --search-space '2 variants' --minimum-effect 0.05 --alpha 0.05 --once --yes","event":"initial"}
+{"schema_version":"1.0","command":"watch","parapix_version":"0.9.1","timestamp":"2026-12-30T06:51:35Z","mode":"check","metric":"sharpe","file":"examples/sample-data/candidates/strat_a.csv","plain_state":"STRONG","pass_fail":"PASS","corrected_p":0.0,"alpha":0.05,"n_obs":200,"warnings":[],"reasons":[],"declaration":{"trials":4,"search_space":"4 candidate strategies","metric":"sharpe","minimum_effect":0.05},"reproduce_command":"parapix watch examples/sample-data/candidates/strat_a.csv --mode check --metric sharpe --trials 4 --search-space '4 candidate strategies' --minimum-effect 0.05 --alpha 0.05 --once --yes","event":"initial"}
 ```
