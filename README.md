@@ -534,6 +534,28 @@ Settings (bound artifact `results/selfvalidation_wo021_20261216T092531Z.json`, g
 
 Five of six cells hit; **one miss, reported as a miss**: the mirror arm's one-sided permutation FPR measured 0.0553, outside the registered band's upper edge 0.054. The registered permutation predictions had the wrong sign. A post-run first-order Edgeworth calculation for the self-normalized mean (Johnson 1978) gives about 0.047 (positive skew) and 0.054 (negative skew) at n=1000, consistent with the measurements (0.0460 / 0.0553). Negative skew is expected to make this one-sided test mildly liberal, more so at smaller n or stronger skew (effect ~1/sqrt(n)); neither was measured. The HIT/MISS record above stands as registered. DSR stayed within its INFORMED bands (0.0488 / 0.0498 vs [0.040, 0.060]). The Sharpe CI figures (0.9480 / 0.9420) are reported as measurements against an UNINFORMED band 14 points wide ([0.82, 0.96]), not as confirmed predictions.
 
+## WO-036: Validation widening II (regime-shift + skew x autocorrelation)
+
+Two additional null arms, mean zero throughout (`src/parapix/selfvalidate.py --wo036`, `sim.py` untouched):
+- **`regime_shift`** (`n_obs=1000`): two-state symmetric Markov volatility (`sigma_low=0.005`, `sigma_high=0.02`, stay probability `0.98`, expected regime duration 50 periods), standardized so unconditional `sigma=0.01` (raw kurtosis ~5.34, zero return autocorrelation).
+- **`skew_ar`** (`n_obs=1000` and `n_obs=250`): negative-skew lognormal (`gamma1=-1.0`, WO-021 construction) with AR(1) `phi=0.3` dependence, preserving exact marginal `sigma=0.01` and `gamma1=-1.0` via `gamma1_eta = -1.1209` and 100-step burn-in.
+
+Settings (bound artifact `results/selfvalidation_wo036_20261230T050736Z.json`, git_sha `1adf30979f12f58d9fb3151d762e6f5f4d46095a`, dirty=false, BOUND, wall 4130.5s): sigma=0.01, alpha=0.05, master_seed=20261229; permutation n_series=2000 (n_perm=999, one-sided), DSR n_series=20000 (N=1, direct dsr.py, null-theoretical trial_sr_std), Sharpe CI n_series=2000 (planted edge mu=0.2*sigma, true SR 0.2, n_boot=999). `nan_count=0` in every cell. Predictions were registered before any run (embedded verbatim in the artifact).
+
+| arm | n_obs | path | measured (MCSE) | registered | result |
+|---|---|---|---|---|---|
+| regime_shift | 1000 | permutation | 0.0515 (0.00494) | [0.035, 0.065], point 0.050 | HIT |
+| regime_shift | 1000 | DSR (N=1) | 0.0512 (0.00156) | [0.040, 0.060], point 0.050 | HIT |
+| regime_shift | 1000 | Sharpe CI | 0.8925 (0.00693) | [0.78, 0.93] (UNINFORMED) | HIT |
+| skew_ar | 1000 | permutation | 0.0945 (0.00654) | [0.096, 0.140], point 0.118 | **MISS** |
+| skew_ar | 1000 | DSR (N=1) | 0.1149 (0.00226) | [0.100, 0.128], point 0.114 | HIT |
+| skew_ar | 1000 | Sharpe CI | 0.9355 (0.00549) | [0.85, 0.95] (UNINFORMED) | HIT |
+| skew_ar | 250 | permutation | 0.1240 (0.00737) | [0.095, 0.150], point 0.123 | HIT |
+| skew_ar | 250 | DSR (N=1) | 0.1124 (0.00223) | [0.095, 0.130], point 0.112 | HIT |
+| skew_ar | 250 | Sharpe CI | 0.9190 (0.00610) | [0.80, 0.95] (UNINFORMED) | HIT |
+
+Eight of nine cells hit; **one miss, reported as a miss**: `skew_ar` at `n_obs=1000` permutation FPR measured `0.0945`, 0.0015 below the registered lower edge `0.096` (while `skew_ar` at `n_obs=250` permutation measured `0.1240` vs `0.123`, and DSR measured `0.1149` at `n=1000` and `0.1124` at `n=250`). Mechanism: under `regime_shift`, signs remain iid ±1 independent of magnitudes, so permutation (`0.0515`) and DSR (`0.0512`) stay calibrated while `_auto_block_length` selects short blocks on uncorrelated returns and undercovers Sharpe CI (`0.8925`, matching `vol_cluster`'s `0.8915`). Under `skew_ar`, AR(1) `phi=0.3` inflates `Var(mean)` by `(1+phi)/(1-phi) = 1.8571` (`n_eff ~ 0.538*n`), inflating both permutation (`0.0945`/`0.1240`) and DSR (`0.1149`/`0.1124`) above 0.05, with negative skew adding small-`n` exposure in the self-normalized permutation test at `n=250` (`0.1240`) and mild Sharpe CI undercoverage (`0.9355` at `n=1000`, `0.9190` at `n=250`; UNINFORMED bands, reported as measurements).
+
 ## Reading the verdict (plain-language layer)
 
 Parapix also ships a presentation-only layer (`parapix.plain`) that maps a

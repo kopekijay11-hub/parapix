@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.1 — 2026-12-29
+
+### Added
+- **WO-036 validation widening II (`--wo036` mode of `src/parapix/selfvalidate.py`)**: two new zero-mean null arms (`regime_shift`: two-state Markov volatility `sigma 0.005/0.02`, stay prob `0.98`, standardized to unconditional `sigma=0.01`; `skew_ar`: negative-skew lognormal `gamma1=-1.0` with AR(1) `phi=0.3` preserving exact marginal skew and `sigma=0.01`) across permutation FPR (`n_series=2000`), DSR at `N=1` (`n_series=20000`), and Sharpe CI coverage (`n_series=2000`), including `skew_ar` at `n_obs=250` as well as `1000` (9 cells, master seed `20261229`). Bound artifact `results/selfvalidation_wo036_20261230T050736Z.json` (`git_sha` `1adf30979f12f58d9fb3151d762e6f5f4d46095a`, `dirty=false`, `BOUND`, `nan_count=0` in every cell): **8/9 cells inside registered bands, 1 miss reported as a miss** (`skew_ar` `n=1000` permutation `0.0945` vs `[0.096, 0.140]`). Unit tests in `tests/test_wo036_validation.py`.
+
+### Changed
+- **Calibration docs (`README.md`)**: added WO-036 measurement-only section documenting all 9 cells, the `skew_ar` `n=1000` permutation miss, and mechanisms.
+- Version bump 0.8.0 → 0.8.1 (`pyproject.toml`, `src/parapix/__init__.py`, `src/parapix/evaluate.py` fallback). Additive validation/docs release only; pinned math files (`sim.py`, `dsr.py`, `permtest.py`, `bootstrap.py`) untouched.
+
 ## 0.8.0 — 2026-12-29
 
 ### Added
