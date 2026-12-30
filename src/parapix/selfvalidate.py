@@ -1153,6 +1153,346 @@ def run_skew_validation(out_dir=RESULTS_DIR, unbound=False, pilot=False, repo=".
     return final, path
 
 
+WO036_MASTER = 20261229
+WO036_SIGMA = 0.01
+WO036_ALPHA = 0.05
+WO036_CASES = (("regime_shift", 1000), ("skew_ar", 1000), ("skew_ar", 250))
+WO036_PATHS = ("permutation", "dsr", "sharpe_ci")
+WO036_COUNTS = {"permutation": 2000, "dsr": 20000, "sharpe_ci": 2000}
+WO036_PILOT_N = 20
+WO036_N_PERM = 999
+WO036_N_BOOT_DIAGNOSTIC = 99
+WO036_N_BOOT_CI = 999
+WO036_CI_MU = 0.002
+WO036_CI_TRUE_SHARPE = WO036_CI_MU / WO036_SIGMA
+WO036_REGIME_SIGMA_LOW = 0.005
+WO036_REGIME_SIGMA_HIGH = 0.02
+WO036_REGIME_P_STAY = 0.98
+WO036_SKEW_AR_PHI = 0.3
+WO036_SKEW_AR_GAMMA1 = -1.0
+WO036_SKEW_AR_BURN_IN = 100
+
+
+def regime_shift(n, seed, sigma=WO036_SIGMA,
+                 sigma_low=WO036_REGIME_SIGMA_LOW,
+                 sigma_high=WO036_REGIME_SIGMA_HIGH,
+                 p_stay=WO036_REGIME_P_STAY):
+    """Zero-mean two-state symmetric Markov volatility null.
+
+    States {0, 1} have volatilities sigma_low, sigma_high with stay prob
+    p_stay and stationary distribution (0.5, 0.5), standardized so
+    unconditional SD is sigma. Signs are iid +-1 independent of magnitudes.
+    """
+    scale = sigma / math.sqrt(0.5 * (sigma_low * sigma_low + sigma_high * sigma_high))
+    s_low = sigma_low * scale
+    s_high = sigma_high * scale
+    rng = np.random.default_rng(seed)
+    state = 1 if rng.random() < 0.5 else 0
+    u = rng.random(n)
+    z = rng.normal(0.0, 1.0, size=n)
+    out = np.empty(n, dtype=float)
+    out[0] = (s_high if state else s_low) * z[0]
+    for i in range(1, n):
+        if u[i] >= p_stay:
+            state = 1 - state
+        out[i] = (s_high if state else s_low) * z[i]
+    return out
+
+
+def skew_ar(n, seed, sigma=WO036_SIGMA, phi=WO036_SKEW_AR_PHI,
+            gamma1=WO036_SKEW_AR_GAMMA1, burn_in=WO036_SKEW_AR_BURN_IN):
+    """Zero-mean skewed AR(1) null preserving exact marginal skew gamma1 and SD sigma.
+
+    X_t = phi * X_{t-1} + eta_t with iid standardized-lognormal innovations eta_t
+    having SD sigma*sqrt(1-phi^2) and skew gamma1*(1-phi^3)/(1-phi^2)^(3/2),
+    initialized with a burn-in of `burn_in` periods.
+    """
+    sigma_eta = sigma * math.sqrt(1.0 - phi * phi)
+    gamma1_eta = gamma1 * (1.0 - phi ** 3) / ((1.0 - phi * phi) ** 1.5)
+    total = n + burn_in
+    eta = skew_lognormal(total, seed, sigma_eta, gamma1_eta)
+    x = np.empty(total, dtype=float)
+    x[0] = eta[0]
+    for i in range(1, total):
+        x[i] = phi * x[i - 1] + eta[i]
+    return x[burn_in:]
+
+
+def _wo036_arm_settings(arm, n_obs):
+    if arm == "regime_shift":
+        return {
+            "generator": "regime_shift",
+            "sigma_low": WO036_REGIME_SIGMA_LOW,
+            "sigma_high": WO036_REGIME_SIGMA_HIGH,
+            "p_stay": WO036_REGIME_P_STAY,
+            "sigma_basis": "unconditional_marginal_sd",
+            "n_obs": n_obs,
+        }
+    if arm == "skew_ar":
+        return {
+            "generator": "skew_ar",
+            "phi": WO036_SKEW_AR_PHI,
+            "gamma1": WO036_SKEW_AR_GAMMA1,
+            "burn_in": WO036_SKEW_AR_BURN_IN,
+            "skew_basis": "exact_marginal_skew_preserved",
+            "sigma_basis": "unconditional_marginal_sd",
+            "n_obs": n_obs,
+        }
+    raise ValueError(f"unknown WO-036 arm: {arm}")
+
+
+def _wo036_generator(arm, n, seed, sigma):
+    if arm == "regime_shift":
+        return regime_shift(n, seed, sigma)
+    if arm == "skew_ar":
+        return skew_ar(n, seed, sigma)
+    raise ValueError(f"unknown WO-036 arm: {arm}")
+
+
+def _wo036_prereg(metric, aux_seed):
+    return PreReg(
+        run_id="wo036", created_utc="2026-01-01T00:00:00Z", hypothesis="h",
+        metric=metric, minimum_effect=0.0, alpha=WO036_ALPHA,
+        n_candidates_tried=1, n_trials=1,
+        seeds={"data": int(aux_seed), "permutation": int(aux_seed),
+               "split": int(aux_seed)},
+        split_scheme="x", bars={"ci_level": 0.95},
+        code_version={"git_sha": "a", "dirty": False},
+    )
+
+
+def _wo036_dsr_direct(r):
+    """DSR at N=1 via dsr.py directly (WO-015/021 pattern)."""
+    stats = sharpe_stats(r)
+    n_obs = stats["n_obs"]
+    trial_sr_std = math.sqrt(1.0 / (n_obs - 1)) if n_obs > 1 else 0.0
+    return dsr(stats["sr"], n_obs, stats["skew"], stats["kurtosis"], 1, trial_sr_std)
+
+
+# Registered in Phase A before any run (Puck Phase A PASS).
+WO036_REGISTERED_PREDICTIONS = [
+    {"arm": "regime_shift", "n_obs": 1000, "path": "permutation", "nominal": 0.05,
+     "point": 0.050, "band_low": 0.035, "band_high": 0.065, "label": "INFORMED",
+     "derivation": "Conditional on {sigma_tilde_s_t}, signs of X_t = sigma_tilde_s_t * eps_t "
+                   "are iid +-1 independent of magnitudes; sign-flip permutation null is exact "
+                   "(alpha = 0.050, MCSE ~ 0.0049 at n_series=2000, band +- 3*MCSE)."},
+    {"arm": "regime_shift", "n_obs": 1000, "path": "dsr", "nominal": 0.05,
+     "point": 0.050, "band_low": 0.040, "band_high": 0.060, "label": "INFORMED",
+     "derivation": "Zero return autocorrelation (Var(Xbar) = sigma^2/n), gamma1 = 0, raw "
+                   "kurtosis ~ 5.34 (milder than WO-015 t5 raw kurtosis 9 which measured 0.0502). "
+                   "At N=1, SR_hat ~ O(1/sqrt(n)) so kurtosis term in psr() is O(1/n) and inert."},
+    {"arm": "regime_shift", "n_obs": 1000, "path": "sharpe_ci", "nominal": 0.95,
+     "point": None, "band_low": 0.78, "band_high": 0.93, "label": "UNINFORMED",
+     "derivation": "Returns are uncorrelated so _auto_block_length selects short blocks, missing "
+                   "50-period regime persistence (16:1 variance ratio); sample sigma_hat varies "
+                   "strongly across ~20 regimes/series, causing undercoverage below 0.95 "
+                   "(paralleling WO-015 vol_cluster 0.8915). Exact finite-sample coverage of "
+                   "auto-block percentile-ratio CI is not pinned from first principles."},
+    {"arm": "skew_ar", "n_obs": 1000, "path": "permutation", "nominal": 0.05,
+     "point": 0.118, "band_low": 0.096, "band_high": 0.140, "label": "INFORMED",
+     "derivation": "AR(1) phi=0.3 inflates Var(Xbar) by (1+phi)/(1-phi) = 1.8571 (SE x 1.3628), "
+                   "giving normal-theory base FPR 1 - Phi(1.64485/1.36277) = 0.1137. Johnson (1978) "
+                   "Edgeworth self-normalized skew term -(gamma1_eta/(6*sqrt(n)))*(2*z_eff^2+1)*phi(z_eff) "
+                   "with gamma1_eta=-1.1209, n=1000 adds +0.0045 -> 0.1182 (MCSE ~ 0.0072, band +- 3*MCSE)."},
+    {"arm": "skew_ar", "n_obs": 1000, "path": "dsr", "nominal": 0.05,
+     "point": 0.114, "band_low": 0.100, "band_high": 0.128, "label": "INFORMED",
+     "derivation": "dsr.py uses iid Wald SE, so AR(1) phi=0.3 variance inflation (1.8571x) yields "
+                   "base rate 1 - Phi(1.64485/1.36277) = 0.1137. Unlike permutation, psr() denominator "
+                   "sqrt(1 - gamma3*SR + ((gamma4-1)/4)*SR^2) already incorporates the Mertens/Johnson "
+                   "first-order skew adjustment (as in WO-021 skew_neg 0.0498), leaving AR(1) inflation dominant."},
+    {"arm": "skew_ar", "n_obs": 1000, "path": "sharpe_ci", "nominal": 0.95,
+     "point": None, "band_low": 0.85, "band_high": 0.95, "label": "UNINFORMED",
+     "derivation": "Combines AR(1) phi=0.3 block-bootstrap undercoverage (0.92-0.93 in Phase B) with "
+                   "negative skew (0.9420 in WO-021); exact interaction with automatic block length "
+                   "on the ratio statistic is not pinned from first principles."},
+    {"arm": "skew_ar", "n_obs": 250, "path": "permutation", "nominal": 0.05,
+     "point": 0.123, "band_low": 0.095, "band_high": 0.150, "label": "INFORMED",
+     "derivation": "Same AR(1) base rate 0.1137 (n_eff ~ 134.6); Johnson (1978) skew term scales as "
+                   "1/sqrt(n) and doubles to +0.0089 -> 0.1226 at n=250 (band +- 3*MCSE plus small-n "
+                   "higher-order Edgeworth allowance)."},
+    {"arm": "skew_ar", "n_obs": 250, "path": "dsr", "nominal": 0.05,
+     "point": 0.112, "band_low": 0.095, "band_high": 0.130, "label": "INFORMED",
+     "derivation": "Same AR(1) base rate 0.1137, with mild finite-sample attenuation (~ -0.002) from "
+                   "((gamma4-1)/4)*SR^2 and downward sample-variance/phi_hat bias at n=250 (n_eff ~ 134.6)."},
+    {"arm": "skew_ar", "n_obs": 250, "path": "sharpe_ci", "nominal": 0.95,
+     "point": None, "band_low": 0.80, "band_high": 0.95, "label": "UNINFORMED",
+     "derivation": "Small-n (n_eff ~ 135) exposure of circular block-bootstrap percentile-ratio CI "
+                   "under AR(1) phi=0.3 and gamma1 = -1.0; fewer blocks and skewed ratio statistic "
+                   "widen expected undercoverage range."},
+]
+
+
+def _wo036_run_cell(arm, n_obs, path, n_series, n_perm=WO036_N_PERM,
+                    n_boot=WO036_N_BOOT_DIAGNOSTIC):
+    """Run one WO-036 cell; returns the result dict (no checkpoint I/O)."""
+    case_idx = WO036_CASES.index((arm, n_obs))
+    path_idx = WO036_PATHS.index(path)
+    namespace_seed = WO036_MASTER + 1000 * path_idx + 100 * case_idx
+    children = np.random.SeedSequence(namespace_seed).spawn(n_series)
+    hits = 0
+    nan_count = 0
+    for child in children:
+        data_seed = int(child.generate_state(1)[0])
+        aux_seed = int(child.spawn(1)[0].generate_state(1)[0])
+        if path == "permutation":
+            r = _wo036_generator(arm, n_obs, data_seed, WO036_SIGMA)
+            res = evaluate_mean(r, _wo036_prereg("mean", aux_seed), n_perm, n_boot)
+            if math.isnan(res.corrected_p):
+                nan_count += 1
+            elif res.corrected_p <= WO036_ALPHA:
+                hits += 1
+        elif path == "dsr":
+            r = _wo036_generator(arm, n_obs, data_seed, WO036_SIGMA)
+            d = _wo036_dsr_direct(r)
+            if d is None or math.isnan(d):
+                nan_count += 1
+            elif d > 0.95:
+                hits += 1
+        elif path == "sharpe_ci":
+            r = _wo036_generator(arm, n_obs, data_seed, WO036_SIGMA) + WO036_CI_MU
+            res = evaluate_sharpe(r, _wo036_prereg("sharpe", aux_seed),
+                                  trial_sharpes=None, n_boot=n_boot)
+            if (res.ci_raw_low is None or res.ci_raw_high is None
+                    or math.isnan(res.ci_raw_low) or math.isnan(res.ci_raw_high)):
+                nan_count += 1
+            elif res.ci_raw_low <= WO036_CI_TRUE_SHARPE <= res.ci_raw_high:
+                hits += 1
+        else:
+            raise ValueError(f"unknown WO-036 path: {path}")
+    measured = hits / n_series
+    pred = next(p for p in WO036_REGISTERED_PREDICTIONS
+                if p["arm"] == arm and p["n_obs"] == n_obs and p["path"] == path)
+    in_band = pred["band_low"] <= measured <= pred["band_high"]
+    return {
+        "arm": arm,
+        "n_obs": n_obs,
+        "path": path,
+        "measured": measured,
+        "hits": hits,
+        "nan_count": nan_count,
+        "n_series": n_series,
+        "sigma": WO036_SIGMA,
+        "alpha": WO036_ALPHA,
+        "n_perm": n_perm if path == "permutation" else None,
+        "n_boot": n_boot,
+        "master_seed": WO036_MASTER,
+        "namespace_seed": namespace_seed,
+        "seeding": "SeedSequence(master+1000*path_idx+100*case_idx).spawn(n_series); "
+                   "data seed=generate_state, aux seed=child.spawn(1)",
+        "mc_se_at_measured": math.sqrt(measured * (1.0 - measured) / n_series),
+        "arm_settings": _wo036_arm_settings(arm, n_obs),
+        "true_sharpe_ci_arm": WO036_CI_TRUE_SHARPE if path == "sharpe_ci" else None,
+        "dsr_path": "direct dsr.py at N=1, null-theoretical trial_sr_std=1/sqrt(n-1)"
+                    if path == "dsr" else None,
+        "registered_point": pred["point"],
+        "registered_band": [pred["band_low"], pred["band_high"]],
+        "prediction_label": pred["label"],
+        "verdict": "HIT" if in_band else "MISS",
+    }
+
+
+def run_wo036_validation(out_dir=RESULTS_DIR, unbound=False, pilot=False, repo="."):
+    """WO-036 widening II runner (regime_shift + skew_ar). Pilot: 20 series/cell."""
+    start_time = datetime.now(timezone.utc)
+    t0 = time.time()
+    os.makedirs(out_dir, exist_ok=True)
+    start_fields = binding_fields(repo)
+    start_sha = start_fields["git_sha"]
+
+    cells = []
+    for arm, n_obs in WO036_CASES:
+        for path in WO036_PATHS:
+            n_series = WO036_PILOT_N if pilot else WO036_COUNTS[path]
+            n_boot = WO036_N_BOOT_CI if path == "sharpe_ci" else WO036_N_BOOT_DIAGNOSTIC
+            ct0 = time.time()
+            cell = _wo036_run_cell(arm, n_obs, path, n_series, n_perm=WO036_N_PERM,
+                                   n_boot=n_boot)
+            cell["wall_clock_seconds"] = time.time() - ct0
+            cell["pilot"] = bool(pilot)
+            ckpt_name = (f"wo036_pilot_{arm}_n{n_obs}_{path}" if pilot
+                         else f"wo036_{arm}_n{n_obs}_{path}")
+            _ckpt(out_dir, ckpt_name, cell)
+            cells.append(cell)
+            proj = ""
+            if pilot:
+                proj = (f" projected_full_s="
+                        f"{cell['wall_clock_seconds'] * WO036_COUNTS[path] / n_series:.1f}")
+            print(f"[wo036{'/pilot' if pilot else ''}/{arm}/n{n_obs}/{path}] "
+                  f"n={n_series} measured={cell['measured']:.4f} "
+                  f"verdict={cell['verdict']} nan={cell['nan_count']} "
+                  f"wall={cell['wall_clock_seconds']:.1f}s{proj}")
+
+    end_time = datetime.now(timezone.utc)
+    wall_clock = time.time() - t0
+    end_sha, end_dirty, end_untracked = git_info(repo)
+    if end_sha != start_sha:
+        raise RuntimeError(f"HEAD changed during run: {start_sha} -> {end_sha}; "
+                           "binding integrity broken")
+    if end_dirty != start_fields["dirty"] or end_untracked != start_fields["untracked_files"]:
+        raise RuntimeError("Tree cleanliness changed during run; binding integrity broken")
+
+    if pilot:
+        projection = {
+            f"{c['arm']}/n{c['n_obs']}/{c['path']}":
+                c["wall_clock_seconds"] * WO036_COUNTS[c["path"]] / c["n_series"]
+            for c in cells
+        }
+        summary = {
+            "pilot": True, "cells": cells,
+            "projected_full_wall_seconds_per_cell": projection,
+            "projected_full_wall_seconds_total": sum(projection.values()),
+            "wall_clock_seconds": wall_clock,
+            "binding_status": "UNBOUND" if unbound else "BOUND",
+            "git_sha": start_sha,
+        }
+        return summary, None
+
+    hits_in_band = sum(1 for c in cells if c["verdict"] == "HIT")
+    misses_in_band = len(cells) - hits_in_band
+    final = dict(start_fields)
+    final.update({
+        "convention": "WO-036 widening II validation: one-sided permutation corrected_p<=0.05; "
+                      "DSR>0.95 at N=1 via dsr.py directly (null-theoretical); "
+                      "Sharpe CI coverage of ci_raw at true SR=0.2 (mu=0.2*sigma planted)",
+        "registered_predictions": WO036_REGISTERED_PREDICTIONS,
+        "cells": cells,
+        "hits_in_band": hits_in_band,
+        "misses_in_band": misses_in_band,
+        "settings": {
+            "cases": [{"arm": a, "n_obs": n} for a, n in WO036_CASES],
+            "paths": list(WO036_PATHS),
+            "counts_per_arm": dict(WO036_COUNTS),
+            "pilot_n": WO036_PILOT_N,
+            "sigma": WO036_SIGMA,
+            "alpha": WO036_ALPHA,
+            "n_perm": WO036_N_PERM,
+            "n_boot_diagnostic": WO036_N_BOOT_DIAGNOSTIC,
+            "n_boot_ci": WO036_N_BOOT_CI,
+            "master_seed": WO036_MASTER,
+            "ci_mu": WO036_CI_MU,
+            "ci_true_sharpe": WO036_CI_TRUE_SHARPE,
+            "regime_sigma_low": WO036_REGIME_SIGMA_LOW,
+            "regime_sigma_high": WO036_REGIME_SIGMA_HIGH,
+            "regime_p_stay": WO036_REGIME_P_STAY,
+            "skew_ar_phi": WO036_SKEW_AR_PHI,
+            "skew_ar_gamma1": WO036_SKEW_AR_GAMMA1,
+            "skew_ar_burn_in": WO036_SKEW_AR_BURN_IN,
+            "dsr_path": "direct dsr.py at N=1, null-theoretical trial_sr_std=1/sqrt(n-1)",
+        },
+        "start_time_utc": start_time.strftime("%Y%m%dT%H%M%SZ"),
+        "end_time_utc": end_time.strftime("%Y%m%dT%H%M%SZ"),
+        "wall_clock_seconds": wall_clock,
+        "unbound": bool(unbound),
+        "binding_status": "UNBOUND" if unbound else "BOUND",
+        "pilot": False,
+    })
+    ts = end_time.strftime("%Y%m%dT%H%M%SZ")
+    path = os.path.join(out_dir, f"selfvalidation_wo036_{ts}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(final, f, sort_keys=True, indent=2)
+    return final, path
+
+
 def main():
     parser = argparse.ArgumentParser(description="Self-validation v3 runner (hash-bound)")
     parser.add_argument("--unbound", action="store_true",
@@ -1170,8 +1510,10 @@ def main():
                         help="WO-015 widening runner instead of run_validation")
     parser.add_argument("--skew", action="store_true",
                         help="WO-021 skewed-null runner instead of run_validation")
+    parser.add_argument("--wo036", action="store_true",
+                        help="WO-036 widening II runner (regime_shift + skew_ar)")
     parser.add_argument("--pilot", action="store_true",
-                        help="WO-015/WO-016/WO-021 pilot (20 series/cell, checkpoints only); requires --widening or --power-grid or --skew")
+                        help="WO-015/WO-016/WO-021/WO-036 pilot (20 series/cell, checkpoints only)")
     parser.add_argument("--power-grid", action="store_true",
                         help="WO-016 power-grid runner instead of run_validation")
     args = parser.parse_args()
@@ -1219,8 +1561,28 @@ def main():
             ok, reason = verify_binding(final, repo)
             print(f"binding verification: {'PASS' if ok else 'FAIL'} - {reason}")
         return
-    if args.pilot and not (args.widening or args.power_grid or args.skew):
-        parser.error("--pilot requires --widening or --power-grid or --skew")
+    if args.pilot and not (args.widening or args.power_grid or args.skew or args.wo036):
+        parser.error("--pilot requires --widening or --power-grid or --skew or --wo036")
+
+    if args.wo036:
+        final, path = run_wo036_validation(
+            out_dir=args.out_dir, unbound=args.unbound, pilot=args.pilot, repo=repo,
+        )
+        if args.pilot:
+            print(f"pilot projected_full_wall_seconds_total: "
+                  f"{final['projected_full_wall_seconds_total']:.1f}")
+            for kk, vv in final["projected_full_wall_seconds_per_cell"].items():
+                print(f"  {kk}: {vv:.1f}s")
+        else:
+            print(path)
+            print(f"binding_status: {final['binding_status']}")
+            print(f"git_sha: {final['git_sha']}")
+            print(f"dirty: {final['dirty']}")
+            print(f"wall_clock_seconds: {final['wall_clock_seconds']:.1f}")
+            print(f"hits_in_band: {final['hits_in_band']}/9 misses_in_band: {final['misses_in_band']}")
+            ok, reason = verify_binding(final, repo)
+            print(f"binding verification: {'PASS' if ok else 'FAIL'} - {reason}")
+        return
 
     if args.skew:
         final, path = run_skew_validation(
