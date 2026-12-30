@@ -624,6 +624,29 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="emit a single JSON object (schema_version 1.0) to stdout",
     )
+    app = sub.add_parser(
+        "app",
+        help="run the local web front door in your browser",
+        description=(
+            "Run a single-page local web front door for check, review, and batch. "
+            "Binds to loopback by default; pass --host explicitly for a non-loopback "
+            "address (a warning is printed). Uploads are processed in memory/temp and "
+            "deleted after each request."
+        ),
+    )
+    app.add_argument(
+        "--host",
+        default="127.0.0.1",
+        metavar="HOST",
+        help="address to bind (default: 127.0.0.1; non-loopback requires this explicit flag and prints a warning)",
+    )
+    app.add_argument(
+        "--port",
+        type=int,
+        default=8766,
+        metavar="PORT",
+        help="port to bind (default: 8766)",
+    )
     review = sub.add_parser(
         "review",
         help="audit a trade-history CSV and report where the evidence is",
@@ -930,6 +953,14 @@ def main(argv=None) -> int:
             return EXIT_INPUT
         except (ValueError, OSError) as exc:
             print(f"parapix watch: {exc}", file=sys.stderr)
+            return EXIT_INPUT
+    if args.command == "app":
+        from parapix.app import run_server
+
+        try:
+            return run_server(args.host, args.port)
+        except OSError as exc:
+            print(f"parapix app: {exc}", file=sys.stderr)
             return EXIT_INPUT
     if args.command == "stamp":
         try:

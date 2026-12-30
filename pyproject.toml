@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "parapix"
-version = "0.9.1"
+version = "0.10.0"
 description = "Is this strategy's edge real, or is it noise?"
 readme = "README.md"
 license = "MIT"
@@ -38,7 +38,7 @@ Changelog = "https://github.com/kopekijay11-hub/parapix/blob/main/CHANGELOG.md"
 where = ["src"]
 
 [tool.setuptools.package-data]
-parapix = ["py.typed"]
+parapix = ["py.typed", "index.html", "samples.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

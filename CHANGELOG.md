@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0 — 2026-12-30
+
+### Added
+- **Local web front door (`parapix app`, WO-040)**: stdlib `http.server` single-page UI with Check/Review/Batch tabs, loopback default (non-loopback requires explicit `--host` and prints a warning), and no external assets/CDN/fonts. It uses the same engine and JSON schema 1.0 builders as the CLI. Uploads go to a per-request temp directory that is deleted before the response; nothing is persisted server-side. Caps are 5 MiB per CSV and 20 MiB per batch (plain 413 errors); malformed input returns plain-English errors without stack traces. Sample-data buttons load `examples/sample-data` (or packaged copies in a wheel) so first run works with zero files. Results show the plain state, PASS/FAIL, reasons, warnings, segment/row tables, the reproduce CLI command, and a schema-1.0 JSON download.
+- **Equivalence and safety tests (`tests/test_app.py`)**: app check/review/batch over loopback HTTP vs CLI JSON on committed samples (same `plain_state`/`corrected_p`, full payloads minus display-path/timestamp fields), including BH review, batch reality check, mean metric, paste mode, honesty errors, per-file/batch size caps, loopback default/warning, malformed uploads, sample fallback, and no-persistence.
+
+### Changed
+- Version bump 0.9.1 → 0.10.0 in the three version-definition places: `pyproject.toml`, `src/parapix/__init__.py`, and the `evaluate.py` fallback string. Pinned math files (`sim.py`, `dsr.py`, `permtest.py`, `bootstrap.py`) untouched; `evaluate.py` differs only in that fallback line.
+- `parapix.cli` gains a non-interactive `app` subcommand (`--host`, `--port`); existing CLI outputs/behavior are unchanged. Added `src/parapix/app.py`, `src/parapix/index.html`, `src/parapix/samples.json`, and package-data entries.
+
 ## 0.9.1 — 2026-12-30
 
 ### Fixed

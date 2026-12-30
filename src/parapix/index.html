@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parapix — local front door</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #171e26;
+    --panel-2: #1e2731;
+    --text: #e8eef4;
+    --muted: #a8b6c2;
+    --border: #2c3945;
+    --accent: #6cb6ff;
+    --strong: #2ecc71;
+    --promising: #f1c40f;
+    --no-evidence: #95a5a6;
+    --underpowered: #e67e22;
+    --insufficient: #7f8c8d;
+    --error: #ff7b7b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header, main, footer { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  header { padding-top: 32px; }
+  h1 { margin: 0 0 4px; font-size: 2rem; letter-spacing: -0.02em; }
+  h2 { margin: 0 0 12px; font-size: 1.25rem; }
+  h3 { margin: 0 0 8px; font-size: 1.05rem; }
+  .tagline { margin: 0 0 12px; color: var(--accent); font-size: 1.1rem; }
+  .intro, .referee, .privacy { margin: 0 0 10px; max-width: 90ch; }
+  .referee { padding: 10px 12px; border-left: 4px solid var(--accent); background: var(--panel); }
+  .privacy { color: var(--muted); font-size: 0.95rem; }
+  nav.tabs {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin: 24px 0 0; padding: 12px 0 0;
+    border-top: 1px solid var(--border);
+  }
+  nav.tabs button {
+    appearance: none; border: 1px solid var(--border); background: var(--panel);
+    color: var(--text); padding: 9px 14px; border-radius: 999px; cursor: pointer;
+    font: inherit;
+  }
+  nav.tabs button[aria-selected="true"] {
+    background: var(--accent); color: #08111a; border-color: var(--accent); font-weight: 600;
+  }
+  main { padding-top: 20px; padding-bottom: 40px; }
+  section.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+  section.panel[hidden] { display: none; }
+  fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 16px; padding: 12px 14px; }
+  legend { padding: 0 6px; color: var(--muted); font-size: 0.95rem; }
+  label { display: block; margin: 0 0 12px; }
+  label.check { display: flex; align-items: flex-start; gap: 8px; }
+  input[type="text"], input[type="number"], select, textarea, input[type="file"] {
+    width: 100%; margin-top: 5px; padding: 9px 10px;
+    background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; font: inherit;
+  }
+  textarea { resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; }
+  input[type="file"] { padding: 7px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .help { display: block; margin-top: 4px; color: var(--muted); font-size: 0.88rem; }
+  .req { color: var(--error); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 18px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; }
+  button {
+    appearance: none; border: 1px solid var(--accent); background: var(--accent);
+    color: #08111a; padding: 10px 16px; border-radius: 7px; cursor: pointer; font: inherit; font-weight: 600;
+  }
+  button.secondary {
+    background: transparent; color: var(--text); border-color: var(--border); font-weight: 400;
+  }
+  button:disabled { opacity: 0.6; cursor: progress; }
+  .error {
+    margin-top: 14px; padding: 12px 14px; border-radius: 8px;
+    border: 1px solid var(--error); background: rgba(255, 123, 123, 0.1); color: #ffd7d7;
+  }
+  .error[hidden] { display: none; }
+  #results { margin-top: 24px; }
+  .result { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+  .verdict {
+    display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: baseline;
+    padding: 14px 16px; border-radius: 10px; margin-bottom: 16px;
+    border: 1px solid var(--border); background: var(--panel-2);
+  }
+  .verdict-state { font-size: 1.6rem; font-weight: 700; letter-spacing: 0.02em; }
+  .verdict strong { font-weight: 700; }
+  .verdict-meaning { flex: 1 1 420px; color: var(--muted); }
+  .verdict.STRONG { border-color: var(--strong); }
+  .verdict.STRONG .verdict-state { color: var(--strong); }
+  .verdict.PROMISING { border-color: var(--promising); }
+  .verdict.PROMISING .verdict-state { color: var(--promising); }
+  .verdict.NO_EVIDENCE { border-color: var(--no-evidence); }
+  .verdict.NO_EVIDENCE .verdict-state { color: var(--no-evidence); }
+  .verdict.UNDERPOWERED { border-color: var(--underpowered); }
+  .verdict.UNDERPOWERED .verdict-state { color: var(--underpowered); }
+  .verdict.INSUFFICIENT_DATA { border-color: var(--insufficient); }
+  .verdict.INSUFFICIENT_DATA .verdict-state { color: var(--insufficient); }
+  .passfail {
+    padding: 4px 10px; border-radius: 999px; font-weight: 700; border: 1px solid currentColor;
+  }
+  .passfail.PASS { color: var(--strong); }
+  .passfail.FAIL { color: var(--error); }
+  .passfail.null { color: var(--muted); }
+  .muted { color: var(--muted); }
+  .lede { margin: 0 0 14px; }
+  section.block { margin-top: 22px; }
+  section.block > h3 { border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 4px; font-size: 0.94rem; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 9px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td:first-child, th:first-child { white-space: nowrap; }
+  ul { margin: 6px 0 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  .command-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+  pre {
+    margin: 8px 0 0; padding: 12px; overflow: auto;
+    background: #0b0f13; border: 1px solid var(--border); border-radius: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.86rem;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  pre.raw { max-height: 420px; font-size: 0.8rem; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--accent); }
+  .small { font-size: 0.88rem; }
+  .warn { color: var(--promising); }
+  footer { color: var(--muted); font-size: 0.9rem; padding: 24px 20px 40px; border-top: 1px solid var(--border); }
+  @media (max-width: 640px) {
+    h1 { font-size: 1.6rem; }
+    .verdict-state { font-size: 1.25rem; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Parapix</h1>
+  <p class="tagline">Is this strategy's edge real, or is it noise?</p>
+  <p class="intro">
+    Parapix checks whether a strategy's edge is real or noise, and audits a trade history for
+    where the evidence is. It applies the same preregistered thresholds and multiple-testing
+    corrections as the command-line tool, and reports exactly what the data support.
+  </p>
+  <p class="referee"><strong>Parapix is the referee:</strong> it reports evidence against preregistered
+  thresholds; it never recommends picks, entries, or future trades.</p>
+  <p class="privacy">
+    Runs entirely on your machine (localhost by default). Uploads are processed in memory/temporary
+    storage and deleted after each request; nothing is stored on the server. No accounts, cloud, or
+    telemetry. Each CSV upload is capped at 5 MB; a batch upload is capped at 20 MB total.
+  </p>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="Parapix tools">
+  <button type="button" role="tab" id="tab-check" aria-selected="true" aria-controls="panel-check" data-tab="check">Check a strategy</button>
+  <button type="button" role="tab" id="tab-review" aria-selected="false" aria-controls="panel-review" data-tab="review">Review my trades</button>
+  <button type="button" role="tab" id="tab-batch" aria-selected="false" aria-controls="panel-batch" data-tab="batch">Batch grade</button>
+</nav>
+
+<main>
+  <section class="panel" id="panel-check" role="tabpanel" aria-labelledby="tab-check">
+    <h2>Check a strategy</h2>
+    <p class="muted">Upload a CSV of per-period returns (or paste CSV text), declare what you tried, and get the same
+    plain verdict and JSON the CLI produces.</p>
+    <form id="check-form" novalidate>
+      <fieldset>
+        <legend>Your data</legend>
+        <label>
+          <input type="radio" name="source" value="upload" checked>
+          Upload a CSV
+          <input type="file" id="check-file" accept=".csv,text/csv">
+        </label>
+        <label>
+          <input type="radio" name="source" value="paste">
+          Paste CSV values
+          <textarea id="check-paste" rows="6" placeholder="paste CSV text here (one row per period; an optional header row is fine)"></textarea>
+        </label>
+      </fieldset>
+      <div class="grid">
+        <label>
+          Trials <span class="req">required</span>
+          <input type="number" id="check-trials" min="1" step="1" inputmode="numeric" placeholder="e.g. 20">
+          <span class="help">How many strategy variants you tried before picking this one. Count everything, including the ones that failed.</span>
+        </label>
+        <label>
+          Metric
+          <select id="check-metric">
+            <option value="sharpe">Sharpe ratio (default)</option>
+            <option value="mean">Mean return</option>
+          </select>
+        </label>
+        <label>
+          Minimum effect <span class="req">required</span>
+          <input type="number" id="check-min-effect" step="any" placeholder="e.g. 0.05">
+          <span class="help" id="check-min-effect-help">Smallest effect that would matter to you, in per-period Sharpe units. Must be zero or positive.</span>
+        </label>
+        <label>
+          Search space <span class="req">required</span>
+          <input type="text" id="check-search-space" placeholder='e.g. "20 moving-average windows"'>
+          <span class="help">Describe the strategies, parameters, or ideas you compared, in one line. An empty search space caps a STRONG result at PROMISING.</span>
+        </label>
+        <label>
+          Alpha <span class="muted">(default 0.05)</span>
+          <input type="number" id="check-alpha" step="any" value="0.05">
+          <span class="help">False-positive rate you accept. Must be strictly between 0 and 1.</span>
+        </label>
+        <label>
+          Column <span class="muted">(optional)</span>
+          <input type="text" id="check-column" placeholder="name or 0-based index">
+          <span class="help">Which column holds the returns. Default: the first column that is numeric in every row.</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="check-percent">
+          <span>Values are percentages (divide every value by 100)</span>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit" id="check-submit">Check this strategy</button>
+        <button type="button" class="secondary" id="check-sample">Load example returns.csv</button>
+        <button type="button" class="secondary" id="check-clear">Clear</button>
+      </div>
+      <div id="check-error" class="error" hidden></div>
+    </form>
+  </section>
+
+  <section class="panel" id="panel-review" role="tabpanel" aria-labelledby="tab-review" hidden>
+    <h2>Review my trades</h2>
+    <p class="muted">Upload a trade log and get the overall verdict plus the segments where the evidence is,
+    where you bleed, and the best-looking segments not to build rules on. This never recommends picks, entries,
+    or future trades.</p>
+    <form id="review-form" novalidate>
+      <fieldset>
+        <legend>Your trade log</legend>
+        <label>
+          Upload trades CSV <span class="req">required</span>
+          <input type="file" id="review-file" accept=".csv,text/csv">
+          <span class="help">One row per trade with a header row. The pnl column is required (auto-detected from pnl, profit, pl or net). Symbol, direction, entry time and exit time columns are auto-detected when present; absent families are listed as skipped.</span>
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>Multiple-testing correction</legend>
+        <label>
+          <input type="radio" name="correction" value="bonferroni" checked>
+          Bonferroni — controls the Family-Wise Error Rate (FWER): the chance of even one false discovery across every tested segment.
+        </label>
+        <label>
+          <input type="radio" name="correction" value="bh">
+          Benjamini-Hochberg (BH) — controls the False Discovery Rate (FDR): the expected share of false leads among those you flag; it does not control FWER.
+        </label>
+      </fieldset>
+      <div class="grid">
+        <label>
+          Alpha <span class="muted">(default 0.05)</span>
+          <input type="number" id="review-alpha" step="any" value="0.05">
+          <span class="help">False-positive rate you accept. Must be strictly between 0 and 1.</span>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit" id="review-submit">Review my trades</button>
+        <button type="button" class="secondary" id="review-sample">Load example trades.csv</button>
+        <button type="button" class="secondary" id="review-clear">Clear</button>
+      </div>
+      <div id="review-error" class="error" hidden></div>
+    </form>
+  </section>
+
+  <section class="panel" id="panel-batch" role="tabpanel" aria-labelledby="tab-batch" hidden>
+    <h2>Batch grade</h2>
+    <p class="muted">Upload multiple CSVs (one per strategy/candidate), declare one shared trial and search-space
+    declaration, and get a ranked table with a reality-check option. Each file is evaluated with the same engine
+    as <code>parapix batch</code>.</p>
+    <form id="batch-form" novalidate>
+      <fieldset>
+        <legend>Your batch</legend>
+        <label>
+          Upload multiple CSV files <span class="req">required</span>
+          <input type="file" id="batch-files" accept=".csv,text/csv" multiple>
+          <span class="help">One CSV per strategy/candidate. The batch is non-recursive and ranked by evidence state and corrected p-value. Each file is capped at 5 MB; the whole batch is capped at 20 MB.</span>
+        </label>
+      </fieldset>
+      <div class="grid">
+        <label>
+          Trials <span class="req">required</span>
+          <input type="number" id="batch-trials" min="1" step="1" inputmode="numeric" placeholder="e.g. 4">
+          <span class="help">How many strategy variants you tried across the batch (count failures too). Declared once for the whole batch.</span>
+        </label>
+        <label>
+          Metric
+          <select id="batch-metric">
+            <option value="sharpe">Sharpe ratio (default)</option>
+            <option value="mean">Mean return</option>
+          </select>
+        </label>
+        <label>
+          Minimum effect <span class="req">required</span>
+          <input type="number" id="batch-min-effect" step="any" placeholder="e.g. 0.2">
+          <span class="help" id="batch-min-effect-help">Smallest effect that would matter to you, in per-period Sharpe units. Must be zero or positive.</span>
+        </label>
+        <label>
+          Search space <span class="req">required</span>
+          <input type="text" id="batch-search-space" placeholder='e.g. "4 candidate strategies"'>
+          <span class="help">Describe the strategies, parameters, or ideas you compared, in one line. Declared once for the whole batch.</span>
+        </label>
+        <label>
+          Alpha <span class="muted">(default 0.05)</span>
+          <input type="number" id="batch-alpha" step="any" value="0.05">
+          <span class="help">False-positive rate you accept. Must be strictly between 0 and 1.</span>
+        </label>
+        <label>
+          Correction
+          <select id="batch-correction">
+            <option value="bonferroni">Bonferroni (FWER)</option>
+            <option value="bh">Benjamini-Hochberg (FDR)</option>
+          </select>
+          <span class="help">Bonferroni controls the chance of even one false discovery across the batch; BH controls the expected share of false leads among those flagged. BH does not control FWER.</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="batch-reality-check">
+          <span>Also run the joint White Reality Check / Hansen SPA test over the aligned batch returns</span>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit" id="batch-submit">Grade batch</button>
+        <button type="button" class="secondary" id="batch-sample">Load example batch (4 candidate CSVs, including one broken file)</button>
+        <button type="button" class="secondary" id="batch-clear">Clear</button>
+      </div>
+      <div id="batch-error" class="error" hidden></div>
+    </form>
+  </section>
+
+  <section id="results" hidden aria-live="polite">
+    <div id="result-error" class="error" hidden></div>
+    <div id="result-body"></div>
+  </section>
+</main>
+
+<footer>
+  <p>Parapix is the referee. This page runs locally; uploads are not persisted by the server.</p>
+</footer>
+
+<script>
+"use strict";
+
+const STATE_MEANING = {
+  STRONG: "the evidence for a real edge is strong",
+  PROMISING: "the evidence is promising but not strong yet",
+  NO_EVIDENCE: "no evidence of an edge",
+  UNDERPOWERED: "not enough power to tell; a non-result says little about the effect you declared",
+  INSUFFICIENT_DATA: "not enough data for an honest verdict"
+};
+
+const $ = (selector) => document.querySelector(selector);
+const state = { payload: null, tool: null };
+
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  if (props) {
+    for (const [key, value] of Object.entries(props)) {
+      if (value === null || value === undefined) continue;
+      if (key === "class") node.className = value;
+      else if (key === "text") node.textContent = value;
+      else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
+      else node.setAttribute(key, String(value));
+    }
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function fmt(value, digits) {
+  if (value === null || value === undefined) return "—";
+  if (typeof value !== "number") return String(value);
+  if (!Number.isFinite(value)) return "—";
+  digits = digits === undefined ? 6 : digits;
+  if (value !== 0 && (Math.abs(value) < 1e-4 || Math.abs(value) >= 1e6)) return value.toExponential(4);
+  return String(Number(value.toFixed(digits)));
+}
+
+function ul(items) {
+  return el("ul", {}, ...items.map((item) => el("li", { text: String(item) })));
+}
+
+function section(title, content) {
+  return el("section", { class: "block" }, el("h3", { text: title }), content);
+}
+
+function table(headers, rows) {
+  const thead = el("thead", {}, el("tr", {}, ...headers.map((h) => el("th", { text: h }))));
+  const tbody = el("tbody", {}, ...rows.map((row) => el("tr", {}, ...row.map((cell) => el("td", { text: cell === null || cell === undefined ? "—" : String(cell) })))));
+  return el("table", {}, thead, tbody);
+}
+
+function listOrNone(items, emptyText) {
+  const list = (items || []).filter((item) => item !== null && item !== undefined && String(item).trim() !== "");
+  return list.length ? ul(list) : el("p", { class: "muted", text: emptyText || "None." });
+}
+
+function verdictBanner(plainState, passFail, meaning) {
+  const node = el("div", { class: "verdict " + String(plainState || "").toUpperCase() });
+  node.append(el("div", { class: "verdict-state", text: plainState || "—" }));
+  node.append(el("div", { class: "verdict-meaning", text: meaning || "" }));
+  node.append(el("span", {
+    class: "passfail " + (passFail === null || passFail === undefined ? "null" : String(passFail).toUpperCase()),
+    text: "PASS/FAIL: " + (passFail || "—")
+  }));
+  return node;
+}
+
+function reproduceBlock(command) {
+  const copy = el("button", {
+    type: "button", class: "secondary", text: "Copy command"
+  });
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      copy.textContent = "Copied";
+    } catch (err) {
+      copy.textContent = "Copy failed";
+    }
+  });
+  return section("Reproduce this run non-interactively",
+    el("div", { class: "command-row" },
+      copy,
+      el("pre", {}, el("code", { text: command }))
+    )
+  );
+}
+
+function downloadJson(payload, tool) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const link = el("a", { href: url, download: "parapix-" + tool + "-" + stamp + ".json" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadBlock(payload, tool) {
+  const button = el("button", {
+    type: "button", class: "secondary", text: "Download JSON (schema 1.0)"
+  });
+  button.addEventListener("click", () => downloadJson(payload, tool));
+  const raw = el("pre", { class: "raw" }, el("code", { text: JSON.stringify(payload, null, 2) }));
+  return section("Result JSON (schema_version 1.0)",
+    el("div", {},
+      button,
+      el("details", {}, el("summary", { text: "Show raw JSON" }), raw)
+    )
+  );
+}
+
+function segmentHeaders(correction) {
+  return [
+    "Family", "Label", "n", "Mean pnl", "Total pnl", "Win rate", "Tested",
+    "Raw p", "Corrected p / q", "Bleed corrected p / q", "Plain state",
+    "Supported at alpha?"
+  ];
+}
+
+function segmentRow(seg, correction) {
+  const corrected = seg.corrected_p !== null && seg.corrected_p !== undefined ? seg.corrected_p : (seg.q_value !== null && seg.q_value !== undefined ? seg.q_value : null);
+  const bleed = seg.corrected_p_neg !== null && seg.corrected_p_neg !== undefined ? seg.corrected_p_neg : (seg.q_value_neg !== null && seg.q_value_neg !== undefined ? seg.q_value_neg : null);
+  return [
+    seg.family, seg.label, seg.n, fmt(seg.mean_pnl), fmt(seg.total_pnl), fmt(seg.win_rate, 4),
+    seg.tested ? "yes" : "no",
+    seg.p_raw === null || seg.p_raw === undefined ? "—" : fmt(seg.p_raw),
+    fmt(corrected),
+    fmt(bleed),
+    seg.plain_state,
+    seg.supported === null || seg.supported === undefined ? "—" : (seg.supported ? "yes" : "no")
+  ];
+}
+
+function realityBlock(rc, alpha) {
+  if (rc.evaluated) {
+    const meaning = rc.spa_p <= alpha
+      ? "The joint test rejects the null at this alpha: the best candidate is unlikely to be pure data-snooping luck."
+      : "The joint test does not reject the null at this alpha: the best-of-" + rc.n_candidates + " result is consistent with data-snooping luck.";
+    return section("Joint Reality Check / SPA", el("div", {},
+      el("p", { text: "Alignment: " + rc.alignment_rule + " (" + rc.n_candidates + " candidates)." }),
+      el("p", { text: "Best candidate: " + rc.best_file + " (mean=" + fmt(rc.best_mean) + ")." }),
+      el("p", { text: "White's Reality Check p = " + fmt(rc.rc_p) + " | Hansen's SPA p = " + fmt(rc.spa_p) + " (n_boot=" + rc.n_boot + ", seed=" + rc.seed + ")." }),
+      el("p", { class: "muted", text: meaning })
+    ));
+  }
+  return section("Joint Reality Check / SPA", el("p", { class: "muted", text: rc.skip_reason || "Not run." }));
+}
+
+function renderCheck(payload) {
+  const body = el("div", { class: "result" });
+  body.append(verdictBanner(payload.plain_state, payload.pass_fail, STATE_MEANING[payload.plain_state]));
+  body.append(el("p", { class: "lede", text: "Plain verdict: " + payload.plain_state + " — " + (STATE_MEANING[payload.plain_state] || "") }));
+  body.append(section("Reasons", listOrNone(payload.reasons, "None.")));
+  body.append(section("Warnings", listOrNone(payload.warnings, "None.")));
+  body.append(section("Details", table(["Field", "Value"], [
+    ["Metric", payload.metric],
+    ["Estimate", fmt(payload.estimate)],
+    ["Confidence interval", (payload.ci_low !== null && payload.ci_low !== undefined && payload.ci_high !== null && payload.ci_high !== undefined)
+      ? fmt(payload.ci_low) + " to " + fmt(payload.ci_high) + " (level " + fmt(payload.ci_level, 2) + ")" : "—"],
+    ["n_obs", payload.n_obs],
+    ["Corrected p / q", fmt(payload.corrected_p)],
+    ["Raw p", payload.p_raw === null || payload.p_raw === undefined ? "—" : fmt(payload.p_raw)],
+    ["p-method", payload.p_method || "—"],
+    ["Alpha", fmt(payload.alpha, 3)],
+    ["Minimum detectable effect", fmt(payload.mde)],
+    ["Preregistration hash", payload.prereg_hash || "—"],
+    ["Run id", payload.run_id || "—"]
+  ])));
+  const d = payload.declaration || {};
+  body.append(section("What you declared", table(["Field", "Value"], [
+    ["Trials", d.trials],
+    ["Search space", d.search_space],
+    ["Metric", d.metric],
+    ["Minimum effect", fmt(d.minimum_effect)],
+    ["Column", d.column]
+  ])));
+  body.append(reproduceBlock(payload.reproduce_command));
+  body.append(downloadBlock(payload, "check"));
+  return body;
+}
+
+function renderReview(payload) {
+  const body = el("div", { class: "result" });
+  body.append(verdictBanner(payload.plain_state, payload.pass_fail, STATE_MEANING[payload.plain_state]));
+  body.append(section("Overall", table(["Field", "Value"], [
+    ["Trades reviewed", payload.n_trades],
+    ["Mean pnl", fmt(payload.mean_pnl)],
+    ["Total pnl", fmt(payload.total_pnl)],
+    ["Win rate", fmt(payload.win_rate, 4)],
+    ["Raw p", payload.p_raw === null || payload.p_raw === undefined ? "—" : fmt(payload.p_raw)],
+    ["Corrected p / q", fmt(payload.corrected_p)],
+    ["Alpha", fmt(payload.alpha, 3)],
+    ["Correction", payload.correction === "bh" ? "Benjamini-Hochberg (BH, FDR)" : "Bonferroni (FWER)"],
+    ["Tests (overall + segments + bleed)", payload.declaration ? payload.declaration.total_tests : "—"],
+    ["Segment tests", payload.declaration ? payload.declaration.segment_tests : "—"],
+    ["Bleed tests", payload.declaration ? payload.declaration.bleed_tests : "—"]
+  ])));
+  body.append(el("p", { class: "muted", text: payload.correction_note || "" }));
+  body.append(section("Skipped segment families",
+    payload.skipped_families && payload.skipped_families.length
+      ? ul(payload.skipped_families)
+      : el("p", { class: "muted", text: "None." })));
+
+  const specs = [
+    ["tested", "Every tested segment (n >= 10)"],
+    ["insufficient_data", "Segments with too few trades (INSUFFICIENT_DATA — never tested, never ranked)"],
+    ["where_evidence_is", "Where the evidence is"],
+    ["where_you_bleed", "Where you bleed"],
+    ["do_not_build_rules", "Do not build rules on these"]
+  ];
+  const headers = segmentHeaders(payload.correction);
+  for (const [key, title] of specs) {
+    const rows = (payload.segment_tables && payload.segment_tables[key] || []).map((seg) => segmentRow(seg, payload.correction));
+    body.append(section(title, rows.length ? table(headers, rows) : el("p", { class: "muted", text: "None." })));
+  }
+  body.append(reproduceBlock(payload.reproduce_command));
+  body.append(downloadBlock(payload, "review"));
+  return body;
+}
+
+function renderBatch(payload) {
+  const body = el("div", { class: "result" });
+  body.append(el("h2", { text: "Batch grade" }));
+  body.append(section("Declaration and summary", table(["Field", "Value"], [
+    ["Trials (declared once)", payload.declaration ? payload.declaration.trials : "—"],
+    ["Search space", payload.declaration ? payload.declaration.search_space : "—"],
+    ["Metric", payload.metric],
+    ["Minimum effect", fmt(payload.declaration ? payload.declaration.minimum_effect : null)],
+    ["Alpha", fmt(payload.alpha, 3)],
+    ["Correction", payload.correction === "bh" ? "Benjamini-Hochberg (BH, FDR)" : "Bonferroni (FWER)"],
+    ["Evaluated files", payload.evaluated_count],
+    ["Total files", payload.rows ? payload.rows.length : "—"]
+  ])));
+  body.append(section("Summary by state", table(["State", "Count"], Object.entries(payload.counts || {}))));
+  const correctedLabel = payload.correction === "bh" ? "q-value" : "corrected p";
+  const rows = (payload.rows || []).map((row) => {
+    const corrected = payload.correction === "bh"
+      ? (row.q_value !== null && row.q_value !== undefined ? row.q_value : row.corrected_p)
+      : row.corrected_p;
+    return [
+      row.file,
+      row.n_obs === null || row.n_obs === undefined ? "—" : row.n_obs,
+      row.plain_state,
+      row.pass_fail === null || row.pass_fail === undefined ? "—" : row.pass_fail,
+      fmt(corrected),
+      row.warnings_count === null || row.warnings_count === undefined ? "—" : row.warnings_count,
+      row.error || "—"
+    ];
+  });
+  body.append(section("Ranked results", table(
+    ["File", "n_obs", "State", "PASS/FAIL", correctedLabel, "Warnings", "Error"],
+    rows
+  )));
+  if (payload.correction_note) body.append(el("p", { class: "muted", text: payload.correction_note }));
+  if (payload.reality_check) body.append(realityBlock(payload.reality_check, payload.alpha));
+  body.append(reproduceBlock(payload.reproduce_command));
+  body.append(downloadBlock(payload, "batch"));
+  return body;
+}
+
+function showError(selector, message) {
+  const node = $(selector);
+  node.textContent = message || "Something went wrong.";
+  node.hidden = false;
+}
+
+function clearError(selector) {
+  const node = $(selector);
+  node.textContent = "";
+  node.hidden = true;
+}
+
+function clearResults() {
+  state.payload = null;
+  state.tool = null;
+  $("#results").hidden = true;
+  $("#result-body").replaceChildren();
+  clearError("#result-error");
+}
+
+function required(value, message) {
+  if (value === null || value === undefined || String(value).trim() === "") throw new Error(message);
+  return value;
+}
+
+function numberField(value, message, min) {
+  const text = required(value, message).trim();
+  const number = Number(text);
+  if (!Number.isFinite(number)) throw new Error(message);
+  if (min !== undefined && number < min) throw new Error(message);
+  return number;
+}
+
+function dataFromFile(input) {
+  return input.files && input.files.length ? input.files[0] : null;
+}
+
+function collectCheck() {
+  const sourceUpload = $('input[name="source"][value="upload"]').checked;
+  const file = dataFromFile($("#check-file"));
+  const paste = $("#check-paste").value;
+  if (sourceUpload && !file) throw new Error("Upload a CSV, or choose Paste CSV values and paste your data.");
+  if (!sourceUpload && !paste.trim()) throw new Error("Choose Upload a CSV or paste your CSV values.");
+  const trials = numberField($("#check-trials").value, "Trials is required: how many strategy variants did you try? Count everything, including the ones that failed.", 1);
+  const minEffect = numberField($("#check-min-effect").value, "Minimum effect is required: the smallest effect that would matter to you, in per-period " + ($("#check-metric").value === "mean" ? "mean return" : "Sharpe") + " units.", 0);
+  const searchSpace = required($("#check-search-space").value, "Search space is required: describe the strategies, parameters, or ideas you compared, in one line.");
+  const alpha = numberField($("#check-alpha").value, "Alpha must be a number strictly between 0 and 1.", 0);
+  if (!(alpha > 0 && alpha < 1)) throw new Error("Alpha must be strictly between 0 and 1.");
+  const form = new FormData();
+  if (file) form.append("csv", file, file.name || "returns.csv");
+  else form.append("paste", paste);
+  form.append("trials", String(trials));
+  form.append("search_space", searchSpace);
+  form.append("minimum_effect", String(minEffect));
+  form.append("metric", $("#check-metric").value);
+  form.append("alpha", String(alpha));
+  form.append("column", $("#check-column").value.trim());
+  form.append("percent", $("#check-percent").checked ? "true" : "false");
+  return form;
+}
+
+function collectReview() {
+  const file = dataFromFile($("#review-file"));
+  if (!file) throw new Error("Upload a trades CSV.");
+  const alpha = numberField($("#review-alpha").value, "Alpha must be a number strictly between 0 and 1.", 0);
+  if (!(alpha > 0 && alpha < 1)) throw new Error("Alpha must be strictly between 0 and 1.");
+  const form = new FormData();
+  form.append("csv", file, file.name || "trades.csv");
+  form.append("alpha", String(alpha));
+  form.append("correction", $('input[name="correction"]:checked').value);
+  return form;
+}
+
+function collectBatch() {
+  const files = $("#batch-files").files;
+  if (!files || !files.length) throw new Error("Upload at least one CSV file for the batch.");
+  const trials = numberField($("#batch-trials").value, "Trials is required: how many strategy variants did you try across the batch? Count failures too.", 1);
+  const minEffect = numberField($("#batch-min-effect").value, "Minimum effect is required: the smallest effect that would matter to you, in per-period " + ($("#batch-metric").value === "mean" ? "mean return" : "Sharpe") + " units.", 0);
+  const searchSpace = required($("#batch-search-space").value, "Search space is required: describe the strategies, parameters, or ideas you compared, in one line.");
+  const alpha = numberField($("#batch-alpha").value, "Alpha must be a number strictly between 0 and 1.", 0);
+  if (!(alpha > 0 && alpha < 1)) throw new Error("Alpha must be strictly between 0 and 1.");
+  const form = new FormData();
+  for (const file of files) form.append("csv", file, file.name || "file.csv");
+  form.append("trials", String(trials));
+  form.append("search_space", searchSpace);
+  form.append("minimum_effect", String(minEffect));
+  form.append("metric", $("#batch-metric").value);
+  form.append("alpha", String(alpha));
+  form.append("correction", $("#batch-correction").value);
+  form.append("reality_check", $("#batch-reality-check").checked ? "true" : "false");
+  return form;
+}
+
+async function postForm(url, form, tool) {
+  clearResults();
+  const errorSelector = "#" + tool + "-error";
+  clearError(errorSelector);
+  const button = $("#" + tool + "-submit");
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Working…";
+  try {
+    const response = await fetch(url, { method: "POST", body: form });
+    let data;
+    try {
+      data = await response.json();
+    } catch (err) {
+      throw new Error("Unexpected server response (HTTP " + response.status + ").");
+    }
+    if (!response.ok || data.ok === false) throw new Error(data.error || "Request failed (HTTP " + response.status + ").");
+    state.payload = data;
+    state.tool = tool;
+    const body = tool === "check" ? renderCheck(data) : tool === "review" ? renderReview(data) : renderBatch(data);
+    $("#result-body").replaceChildren(body);
+    $("#results").hidden = false;
+    $("#results").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (err) {
+    showError(errorSelector, err.message || "Something went wrong.");
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+function setFile(input, file) {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(file);
+  input.files = dataTransfer.files;
+}
+
+async function sampleText(name) {
+  const response = await fetch("/api/samples/" + encodeURIComponent(name));
+  if (!response.ok) throw new Error("Could not load the sample (HTTP " + response.status + ").");
+  return await response.text();
+}
+
+async function useCheckSample() {
+  clearError("#check-error");
+  try {
+    const text = await sampleText("returns.csv");
+    $('input[name="source"][value="upload"]').checked = false;
+    $('input[name="source"][value="paste"]').checked = true;
+    $("#check-paste").value = text;
+  } catch (err) {
+    showError("#check-error", err.message);
+  }
+}
+
+async function useReviewSample() {
+  clearError("#review-error");
+  try {
+    const text = await sampleText("trades.csv");
+    setFile($("#review-file"), new File([text], "trades.csv", { type: "text/csv" }));
+  } catch (err) {
+    showError("#review-error", err.message);
+  }
+}
+
+async function useBatchSample() {
+  clearError("#batch-error");
+  try {
+    const names = [
+      "candidates/strat_a.csv",
+      "candidates/strat_b.csv",
+      "candidates/strat_c.csv",
+      "candidates/broken.csv"
+    ];
+    const dataTransfer = new DataTransfer();
+    for (const name of names) {
+      const text = await sampleText(name);
+      const filename = name.split("/").pop();
+      dataTransfer.items.add(new File([text], filename, { type: "text/csv" }));
+    }
+    $("#batch-files").files = dataTransfer.files;
+  } catch (err) {
+    showError("#batch-error", err.message);
+  }
+}
+
+function bindTabs() {
+  const buttons = Array.from(document.querySelectorAll("nav.tabs button[data-tab]"));
+  const panels = {
+    check: $("#panel-check"),
+    review: $("#panel-review"),
+    batch: $("#panel-batch")
+  };
+  function activate(name) {
+    for (const button of buttons) {
+      const active = button.dataset.tab === name;
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      if (panels[button.dataset.tab]) panels[button.dataset.tab].hidden = !active;
+    }
+  }
+  for (const button of buttons) button.addEventListener("click", () => activate(button.dataset.tab));
+  activate("check");
+}
+
+function bindMinEffectHelp() {
+  function update() {
+    const unit = $("#check-metric").value === "mean" ? "mean return" : "Sharpe";
+    $("#check-min-effect-help").textContent =
+      "Smallest effect that would matter to you, in per-period " + unit + " units. Must be zero or positive.";
+    const batchUnit = $("#batch-metric").value === "mean" ? "mean return" : "Sharpe";
+    $("#batch-min-effect-help").textContent =
+      "Smallest effect that would matter to you, in per-period " + batchUnit + " units. Must be zero or positive.";
+  }
+  $("#check-metric").addEventListener("change", update);
+  $("#batch-metric").addEventListener("change", update);
+  update();
+}
+
+function bindForms() {
+  $("#check-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    let form;
+    try { form = collectCheck(); } catch (err) { showError("#check-error", err.message); return; }
+    postForm("/api/check", form, "check");
+  });
+  $("#review-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    let form;
+    try { form = collectReview(); } catch (err) { showError("#review-error", err.message); return; }
+    postForm("/api/review", form, "review");
+  });
+  $("#batch-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    let form;
+    try { form = collectBatch(); } catch (err) { showError("#batch-error", err.message); return; }
+    postForm("/api/batch", form, "batch");
+  });
+  $("#check-sample").addEventListener("click", useCheckSample);
+  $("#review-sample").addEventListener("click", useReviewSample);
+  $("#batch-sample").addEventListener("click", useBatchSample);
+  $("#check-clear").addEventListener("click", () => { $("#check-form").reset(); clearError("#check-error"); clearResults(); });
+  $("#review-clear").addEventListener("click", () => { $("#review-form").reset(); clearError("#review-error"); clearResults(); });
+  $("#batch-clear").addEventListener("click", () => { $("#batch-form").reset(); clearError("#batch-error"); clearResults(); });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  bindTabs();
+  bindMinEffectHelp();
+  bindForms();
+});
+</script>
+</body>
+</html>
